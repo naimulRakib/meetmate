@@ -1,0 +1,123 @@
+// Package config reads settings from .env and the environment.
+package config
+
+import (
+	"bufio"
+	"errors"
+	"net"
+	"os"
+	"strings"
+)
+
+type SMTP struct{ Host, Port, User, Password, From string }
+
+type Config struct {
+	Dev        bool
+	Listen     string // address to listen on
+	Origin     string // the public URL users open
+	DBPath     string
+	WebDir     string
+	HMACKey    []byte
+	SMTP       SMTP
+	TrustProxy bool // read the client IP from X-Forwarded-For
+}
+
+// Load reads path (if it exists), lets real environment variables win, and
+// applies the production rules.
+func Load(path string) (Config, error) {
+	file := map[string]string{}
+	f, err := os.Open(path)
+	if err == nil {
+		defer f.Close()
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
+			if ok && !strings.HasPrefix(k, "#") {
+				file[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+			}
+		}
+		if err := sc.Err(); err != nil {
+			return Config{}, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Config{}, err
+	}
+	return From(func(k string) string {
+		if v, ok := os.LookupEnv(k); ok {
+			return v
+		}
+		return file[k]
+	})
+}
+
+// From builds a Config out of a lookup function.
+func From(get func(string) string) (Config, error) {
+	or := func(k, def string) string {
+		if v := get(k); v != "" {
+			return v
+		}
+		return def
+	}
+	c := Config{
+		Dev:        get("MEETMATE_DEV") == "1",
+		Listen:     or("LISTEN_ADDR", ":8080"),
+		Origin:     strings.TrimRight(get("APP_ORIGIN"), "/"),
+		DBPath:     or("DB_PATH", "./data/meetmate.db"),
+		WebDir:     or("WEB_DIR", "./web/dist"),
+		HMACKey:    []byte(get("EMAIL_HMAC_KEY")),
+		TrustProxy: get("TRUST_PROXY") == "1",
+		SMTP: SMTP{
+			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
+			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),
+		},
+	}
+	if len(c.HMACKey) < 32 {
+		return c, errors.New("EMAIL_HMAC_KEY is missing or shorter than 32 characters; set it in .env")
+	}
+	if !c.Dev {
+		if c.SMTP.Host == "" || c.SMTP.From == "" {
+			return c, errors.New("no real email sender: set SMTP_HOST and SMTP_FROM, or use MEETMATE_DEV=1 on your own computer")
+		}
+		if !strings.HasPrefix(c.Origin, "https://") {
+			return c, errors.New("APP_ORIGIN must be an https:// URL outside dev mode")
+		}
+	}
+	return c, nil
+}
+
+// Port is the port part of the listen address.
+func (c Config) Port() string {
+	_, p, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return "8080"
+	}
+	return p
+}
+
+// LANAddresses returns this computer's private IPv4 addresses.
+func LANAddresses() []string {
+	var out []string
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip := n.IP.To4(); ip != nil && ip.IsPrivate() {
+				out = append(out, ip.String())
+			}
+		}
+	}
+	return out
+}
+
+// AllowedOrigins lists the Origin values accepted for requests and WebSockets.
+func (c Config) AllowedOrigins() map[string]bool {
+	m := map[string]bool{}
+	if c.Origin != "" {
+		m[c.Origin] = true
+	}
+	if c.Dev {
+		for _, h := range append([]string{"localhost", "127.0.0.1"}, LANAddresses()...) {
+			m["http://"+net.JoinHostPort(h, c.Port())] = true
+		}
+	}
+	return m
+}

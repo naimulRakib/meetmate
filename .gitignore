@@ -4,3 +4,4 @@ node_modules/
 web/dist/
 screenshots/
 .DS_Store
+/bin/
