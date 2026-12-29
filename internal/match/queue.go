@@ -58,7 +58,7 @@ type node struct {
 type campusQueue struct {
 	id              int64
 	own, all, cross list.List
-	ring         *list.Element // position in queue.ring while cross is non-empty
+	ring            *list.Element // position in queue.ring while cross is non-empty
 }
 
 type queue struct {
