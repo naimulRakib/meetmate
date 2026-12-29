@@ -1,0 +1,132 @@
+# MeetMate
+
+Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
+Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo is **phase 1**. Do not deploy. Do not start phase 2.
+
+Order of work: (1) design Home, Waiting, Chat with fake data, screenshot, fix, **stop for the owner's OK**;
+(2) backend, wiring, tests, report.
+
+## Hard rules
+- No accounts, passwords, names or profiles.
+- One campus email code on first use, then a cookie. Returning users reach matching in one tap.
+- Chat messages live only in server RAM. Never in the database, logs or localStorage.
+- Never store or log a raw email address or OTP. Only exception: dev mode prints the OTP in the terminal.
+- Runs fully on the owner's computer: no cloud, Docker, paid service or deployment.
+- Design target for later: 10,000 concurrent WebSockets on 2 vCPU / 4 GB RAM.
+
+## Stack
+- Go, `github.com/coder/websocket`, SQLite via `modernc.org/sqlite`. File `./data/meetmate.db`, WAL, foreign keys on.
+- All database code behind one small Go interface (PostgreSQL later, without touching matcher or chat).
+- Preact + Vite + TypeScript, installable PWA, under 100 KB JS gzipped.
+- One command starts everything. The Go server also serves the built frontend.
+- `.env.example` included. `.env` and `./data` are git-ignored.
+
+## Design: premium, light, calm
+Idea: a student ID card with the name line left blank. That card is the one memorable element.
+Home shows it; while waiting a second blank card slides in; on a match the two meet edge to edge,
+then open into the chat. Keep everything else quiet.
+- Light theme only. CSS variables so dark can come later.
+- bg #F7F9F8, surface #FFFFFF, ink #14231F, quiet #55645F, lines #DFE6E3, green #0E7C5A,
+  marigold #F2B632 **only** for the card stamp and the online dot. One clear red for errors. No other hues.
+- Anek Bangla for Bangla and English, self-hosted woff2, subset. Few sizes. Bangla body >= 17px, line-height 1.6.
+- Space and alignment make hierarchy, not boxes. Thin lines before shadows. Radius 12px on controls.
+  The card is the only raised object.
+- Motion 150-250 ms, only to explain a change. The card meeting is the single special moment, under 700 ms.
+  Respect prefers-reduced-motion.
+- One line icon set, inline SVG.
+
+**Do NOT use:** purple/blue gradients, glass or blur panels, glowing blobs, emoji as icons, a hero with three
+feature cards, pill badges above headings, everything centered, cards inside cards, fake testimonials or
+numbers, stock illustrations, sparkle icons, vague marketing lines.
+
+Usability: one main action per screen, in the lower thumb area on phones. Touch targets >= 48px. WCAG AA.
+Visible keyboard focus. Screen-reader labels; new messages announced politely. Chat input stays above the
+phone keyboard, page never jumps. No blank or frozen state: every wait, error and empty state says what is
+happening and what to do next, in plain Bangla. Bangla by default, English toggle. Short, warm, no blame.
+
+## Screens and copy
+- **Home:** blank card, motto, one button "Chat শুরু করুন", one line "ভার্সিটির mail দিয়ে একবার যাচাই। তারপর শুধু আড্ডা।"
+  Online count only when >= 100.
+- **Verify** (first time): "তোমার ভার্সিটির mail" then "Code পাঠাও". Unticked checkbox "আমার বয়স ১৮+। Student যাচাইয়ের
+  জন্য আমার mail ব্যবহারে সম্মতি দিচ্ছি।" Six-digit code: numeric keypad, paste works, submits when complete.
+  Hint "Mail পাওনি? Spam folder দেখো।" Personal-mail error "এটা ভার্সিটির mail না। .ac.bd বা .edu.bd দিয়ে শেষ হয় এমন mail দাও।"
+- **Preferences** (optional, remembered on device): "আমার campus", "সব campus", "অন্য campus". Interests:
+  পড়াশোনা, ক্যারিয়ার, coding, গান, সিনেমা, বই, খেলা, gaming, ভ্রমণ, খাবার, রাত জাগা আড্ডা, শুধু শুনতে চাই.
+- **Waiting:** "একজনকে খুঁজছি" and cancel. After 10 s with a narrower scope: "এখন কেউ নেই। সব campus-এ খুঁজব?"
+- **Chat:** header only "Verified Campus" (never campus or department). One icebreaker at the start, message
+  list, input, Next, typing state, sent state. Partner leaves: "অপরজন চলে গেছে" + "নতুন কাউকে খুঁজি".
+- **Settings:** language, preferences, "আমার data মুছুন" with a clear confirmation.
+- **Footer:** "এটি কোনো বিশ্ববিদ্যালয়ের official app নয়।"
+
+## Verification
+- Lowercase and trim the email. Domain = part after the last "@".
+- Accept `(?:^|\.)([a-z0-9-]+)\.(ac|edu)\.bd$`. Campus id is the registrable part (ugrad.cse.buet.ac.bd -> buet.ac.bd).
+- Also accept, with subdomains: northsouth.edu, aiub.edu, ewubd.edu, aust.edu, sust.edu, juniv.edu, iubat.edu, iut-dhaka.edu.
+- Compare campuses by full id (bu.ac.bd != bu.edu.bd).
+- Unknown campuses saved with status `new`. Refuse status `blocked`.
+- OTP: 6 digits from crypto/rand, hashed in RAM, 5 min expiry, 5 attempts, 60 s resend wait, 5 per email per day.
+  IP limits loose (a campus may share one IP).
+- Pass key = HMAC-SHA256(EMAIL_HMAC_KEY, email). Key from `.env` only.
+- Session: 256-bit random token in HttpOnly, Secure, SameSite=Lax cookie, 180 days. Store only its SHA-256.
+- Email sender behind an interface: SMTP, and a dev sender for the terminal.
+
+## Database
+- campuses(id, domain unique, name, status)
+- passes(id, email_hmac unique, campus_id, verified_until, banned_until)
+- sessions(token_hash pk, pass_id, expires_at)
+- blocks(low_id, high_id, pk both, check low_id < high_id)
+- reports(id, reporter_id, reported_id, reason, transcript, status, created_at), partial index on created_at where status = 'open'
+- Block/report UI is phase 2. Create tables now; matcher respects blocks and banned_until.
+- "Delete my data" removes pass, sessions, blocks. With an active ban keep only pass key, campus, ban end until it ends.
+
+## Matcher
+- One goroutine owns all matching state; others use channels.
+- Waiting users in a per-campus doubly linked list and a global one, map pass id -> node. Join/leave/cancel O(1).
+- Both users' scopes must agree. "Other campuses" rotates across other campus queues so the own campus
+  cannot fill the window and starve them.
+- Interests: uint64 bitmask, overlap = popcount(a & b).
+- Check at most 32 longest-waiting candidates. Skip self, blocked pairs, anyone in either user's last 20 partners.
+- First 3 s a user with interests needs 1 in common; after that any allowed partner.
+  Score = overlap*10 + candidate's waiting seconds.
+- Retry waiting users every 2 s using a min-heap of deadlines.
+- Never widen a scope without asking.
+- A pass is in only one queue or room at a time, across all tabs.
+
+## Chat
+- Text only, max 1,000 chars. Block links and phone numbers, including Bangla digits. Token-bucket per connection.
+- Client message ids, server acks, no duplicates on resend. Show a sent message instantly.
+- Typing signal at most every 3 s. Ping every 25 s.
+- On disconnect hold the room 30 s, reconnect automatically, then end.
+- Last 50 messages per room in a RAM ring buffer, freed at the end.
+- Next shows a 3 s "ফিরে যাও" undo before the chat really ends.
+- Bounded send queue per connection; drop slow clients.
+- Check WebSocket Origin. Render messages as text, never HTML.
+- SIGTERM: stop new matches, tell users, wait up to 5 min, exit.
+
+## Dev mode (MEETMATE_DEV=1)
+- Print OTPs in terminal, allow non-Secure cookie over http, allow the LAN address as Origin; print LAN URL at startup.
+- Without it keep every production rule; refuse to start with no real email sender or no EMAIL_HMAC_KEY.
+- Every setting that changes when going online lives in `.env` and is listed in README "Going online later". Don't build it.
+
+## Done when
+- `go test -race ./...` passes, covering domain parsing, OTP limits, scope agreement, blocks, no user in two rooms,
+  no starvation for "other campus".
+- Matcher benchmark with 10,000 waiting users.
+- Browser test: two users verify, match, message, drop a connection, reconnect, press Next.
+- Screenshots of every screen at 360, 390, 1280 px in Bangla and English; fix clipped Bangla, overflow,
+  weak contrast and anything on the Do-NOT list.
+- README with exact run commands for Windows, macOS, Linux.
+- Final report: what passed, failed, and could not be tested.
+
+## Decisions (simplest option, chosen without asking)
+- Layout: `web/` frontend; Go code at the root (`cmd/`, `internal/`) in step 2.
+- Fonts: the Bengali and Latin woff2 subsets from `@fontsource-variable/anek-bangla`, bundled by Vite.
+- Type sizes: 15 (meta), 17 (body), 22 (title), 32 (display).
+- Control borders use `--control-line` #75847E (a tint of ink, 3:1 on white). #DFE6E3 is for dividers only.
+- Red is #B3261E.
+- No router or state library. Text in one `i18n.ts`. Language kept in localStorage.
+- Bangla mode shows Bangla digits.
+- The card is portrait, so two fit side by side on a 360 px screen.
+- Preferences are reached from Settings, so Home keeps its one button.
+- Screenshots go to `screenshots/` (git-ignored); `npm run shots` in `web/` makes them.
+- Design-step demo states are picked by URL: `?screen=home|waiting|chat&lang=bn|en` (see `web/src/app.tsx`).
