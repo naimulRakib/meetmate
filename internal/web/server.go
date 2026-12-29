@@ -1,0 +1,310 @@
+// Package web is the HTTP side: the JSON API, the WebSocket and the built page.
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"meetmate/internal/auth"
+	"meetmate/internal/campus"
+	"meetmate/internal/chat"
+	"meetmate/internal/config"
+	"meetmate/internal/mail"
+	"meetmate/internal/store"
+)
+
+const (
+	cookieName       = "mm_session"
+	showOnlineFrom   = 100
+	codeRequestsHour = 600  // per IP: loose, a campus may share one
+	codeChecksHour   = 3000 // per IP
+)
+
+type Server struct {
+	cfg     config.Config
+	store   store.Store
+	sender  mail.Sender
+	hub     *chat.Hub
+	otp     *auth.OTP
+	origins map[string]bool
+	asks    *auth.IPLimit
+	checks  *auth.IPLimit
+}
+
+func New(cfg config.Config, s store.Store, sender mail.Sender, hub *chat.Hub) *Server {
+	return &Server{
+		cfg: cfg, store: s, sender: sender, hub: hub,
+		otp: auth.NewOTP(time.Now), origins: cfg.AllowedOrigins(),
+		asks:   auth.NewIPLimit(codeRequestsHour, time.Now),
+		checks: auth.NewIPLimit(codeChecksHour, time.Now),
+	}
+}
+
+// Sweep forgets old codes; call it now and then.
+func (s *Server) Sweep() { s.otp.Sweep() }
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/me", s.me)
+	mux.HandleFunc("DELETE /api/me", s.sameOrigin(s.deleteMe))
+	mux.HandleFunc("POST /api/otp/request", s.sameOrigin(s.requestCode))
+	mux.HandleFunc("POST /api/otp/verify", s.sameOrigin(s.verifyCode))
+	mux.HandleFunc("GET /ws", s.sameOrigin(s.socket))
+	mux.HandleFunc("GET /api/", http.NotFound)
+	mux.HandleFunc("GET /", s.static)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+type reply map[string]any
+
+func send(w http.ResponseWriter, status int, body reply) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}
+
+func fail(w http.ResponseWriter, status int, code string) { send(w, status, reply{"error": code}) }
+
+func (s *Server) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.origins[r.Header.Get("Origin")] {
+			fail(w, http.StatusForbidden, "origin")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if f := r.Header.Get("X-Forwarded-For"); f != "" {
+			return strings.TrimSpace(f[strings.LastIndex(f, ",")+1:])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// session returns the pass behind the request's cookie.
+func (s *Server) session(r *http.Request) (store.Pass, []byte, bool) {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return store.Pass{}, nil, false
+	}
+	hash := auth.HashToken(c.Value)
+	p, err := s.store.SessionPass(r.Context(), hash, time.Now())
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			log.Printf("session lookup: %v", err)
+		}
+		return store.Pass{}, nil, false
+	}
+	return p, hash, p.CampusStatus != store.CampusBlocked
+}
+
+func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name: cookieName, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Secure: !s.cfg.Dev || r.TLS != nil, // only dev mode on plain http may omit it
+	}
+}
+
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	body := reply{"verified": false}
+	if p, _, ok := s.session(r); ok {
+		body["verified"] = true
+		body["inChat"] = s.hub.InRoom(p.ID)
+	}
+	if n := s.hub.Online(); n >= showOnlineFrom {
+		body["online"] = n
+	}
+	send(w, http.StatusOK, body)
+}
+
+func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
+	p, _, ok := s.session(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	now := time.Now()
+	if err := s.store.DeleteData(r.Context(), p.ID, now); err != nil {
+		log.Printf("delete data: %v", err)
+		fail(w, http.StatusInternalServerError, "server")
+		return
+	}
+	s.hub.Kick(p.ID)
+	body := reply{}
+	if p.Banned(now) {
+		body["bannedUntil"] = p.BannedUntil.Unix()
+	}
+	http.SetCookie(w, s.cookie(r, "", -1))
+	send(w, http.StatusOK, body)
+}
+
+type codeForm struct {
+	Email   string `json:"email"`
+	Consent bool   `json:"consent"`
+	Code    string `json:"code"`
+}
+
+func readForm(w http.ResponseWriter, r *http.Request) (f codeForm, ok bool) {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&f) != nil {
+		fail(w, http.StatusBadRequest, "bad_request")
+		return f, false
+	}
+	return f, true
+}
+
+func (s *Server) blocked(r *http.Request, domain string) bool {
+	c, err := s.store.Campus(r.Context(), domain)
+	return err == nil && c.Status == store.CampusBlocked
+}
+
+func (s *Server) requestCode(w http.ResponseWriter, r *http.Request) {
+	f, ok := readForm(w, r)
+	if !ok {
+		return
+	}
+	email, domain, ok := campus.Parse(f.Email)
+	switch {
+	case !f.Consent:
+		fail(w, http.StatusBadRequest, "consent")
+		return
+	case !ok:
+		fail(w, http.StatusBadRequest, "personal_mail")
+		return
+	case !s.asks.Allow(s.clientIP(r)):
+		fail(w, http.StatusTooManyRequests, "ip_limit")
+		return
+	case s.blocked(r, domain):
+		fail(w, http.StatusForbidden, "blocked_campus")
+		return
+	}
+	key := auth.PassKey(s.cfg.HMACKey, email)
+	code, retry, res := s.otp.Issue(key)
+	seconds := int(math.Ceil(retry.Seconds()))
+	switch res {
+	case auth.Wait:
+		send(w, http.StatusTooManyRequests, reply{"error": "wait", "retry": seconds})
+		return
+	case auth.DailyLimit:
+		send(w, http.StatusTooManyRequests, reply{"error": "daily_limit", "retry": seconds})
+		return
+	}
+	if err := s.sender.SendCode(r.Context(), email, domain, code); err != nil {
+		s.otp.Undo(key)
+		log.Printf("send code: %v", err) // ErrSend never carries the address
+		fail(w, http.StatusBadGateway, "send_failed")
+		return
+	}
+	send(w, http.StatusOK, reply{"retry": seconds})
+}
+
+func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
+	f, ok := readForm(w, r)
+	if !ok {
+		return
+	}
+	email, domain, ok := campus.Parse(f.Email)
+	if !ok {
+		fail(w, http.StatusBadRequest, "personal_mail")
+		return
+	}
+	if !s.checks.Allow(s.clientIP(r)) {
+		fail(w, http.StatusTooManyRequests, "ip_limit")
+		return
+	}
+	key := auth.PassKey(s.cfg.HMACKey, email)
+	switch left, res := s.otp.Check(key, f.Code); res {
+	case auth.Wrong:
+		send(w, http.StatusBadRequest, reply{"error": "wrong_code", "left": left})
+		return
+	case auth.Expired:
+		fail(w, http.StatusBadRequest, "expired")
+		return
+	case auth.TooMany:
+		fail(w, http.StatusTooManyRequests, "too_many")
+		return
+	}
+
+	now := time.Now()
+	c, err := s.store.EnsureCampus(r.Context(), domain)
+	if err == nil && c.Status == store.CampusBlocked {
+		fail(w, http.StatusForbidden, "blocked_campus")
+		return
+	}
+	var pass int64
+	token, hash := auth.NewToken()
+	expires := now.Add(auth.SessionLifetime)
+	if err == nil {
+		pass, err = s.store.SavePass(r.Context(), key, c.ID, expires)
+	}
+	if err == nil {
+		err = s.store.CreateSession(r.Context(), hash, pass, expires)
+	}
+	if err != nil {
+		log.Printf("verify: %v", err)
+		fail(w, http.StatusInternalServerError, "server")
+		return
+	}
+	http.SetCookie(w, s.cookie(r, token, int(auth.SessionLifetime.Seconds())))
+	send(w, http.StatusOK, reply{})
+}
+
+func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
+	p, hash, ok := s.session(r)
+	if !ok {
+		fail(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	// The Origin was checked against our exact list by sameOrigin.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	s.hub.Serve(r.Context(), ws, p.ID, hash)
+}
+
+func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+	name := path.Clean("/" + r.URL.Path)
+	file := filepath.Join(s.cfg.WebDir, filepath.FromSlash(name))
+	if info, err := os.Stat(file); err != nil || info.IsDir() {
+		if name != "/" && path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		file = filepath.Join(s.cfg.WebDir, "index.html")
+	}
+	if strings.HasPrefix(name, "/assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if strings.HasSuffix(file, ".webmanifest") {
+		w.Header().Set("Content-Type", "application/manifest+json")
+	}
+	http.ServeFile(w, r, file)
+}

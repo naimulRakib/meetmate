@@ -1,0 +1,101 @@
+// MeetMate server.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"meetmate/internal/chat"
+	"meetmate/internal/config"
+	"meetmate/internal/mail"
+	"meetmate/internal/store"
+	"meetmate/internal/web"
+)
+
+const drainFor = 5 * time.Minute
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load(".env")
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	defer db.Close()
+
+	var sender mail.Sender = mail.SMTP{SMTP: cfg.SMTP}
+	if cfg.Dev && cfg.SMTP.Host == "" {
+		sender = mail.Terminal{Out: os.Stdout}
+	}
+	hub := chat.NewHub(db)
+	app := web.New(cfg, db, sender, hub)
+
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(listener) }()
+
+	if cfg.Dev {
+		fmt.Printf("DEV MODE: codes are printed here.\nOn this computer: http://localhost:%s\n", cfg.Port())
+		for _, ip := range config.LANAddresses() {
+			fmt.Printf("On your phone (same Wi-Fi): http://%s:%s\n", ip, cfg.Port())
+		}
+	} else {
+		fmt.Printf("MeetMate listening on %s for %s\n", cfg.Listen, cfg.Origin)
+	}
+
+	clean := func() {
+		app.Sweep()
+		if err := db.Cleanup(context.Background(), time.Now()); err != nil {
+			log.Printf("cleanup: %v", err)
+		}
+	}
+	clean()
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+
+	for {
+		select {
+		case <-tick.C:
+			clean()
+		case err := <-failed:
+			return err
+		case <-signals:
+			fmt.Println("Stopping: no new matches. Waiting up to 5 minutes for open chats (press Ctrl+C again to quit now).")
+			ctx, cancel := context.WithTimeout(context.Background(), drainFor)
+			defer cancel()
+			go func() {
+				<-signals
+				cancel()
+			}()
+			hub.Shutdown(ctx)
+			stop, done := context.WithTimeout(context.Background(), 5*time.Second)
+			defer done()
+			if err := server.Shutdown(stop); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+				return err
+			}
+			return nil
+		}
+	}
+}
