@@ -106,6 +106,7 @@ type user struct {
 	connected atomic.Bool
 	slow      atomic.Bool
 	everDown  atomic.Bool
+	away      absences
 	drop      chan struct{}
 	slowDown  chan struct{}
 }
@@ -128,6 +129,42 @@ func newUser(w *world, i int, a account) *user {
 		}
 	}
 	return u
+}
+
+// absences are the times a user had no working connection.
+type absences struct {
+	mu   sync.Mutex
+	list [][2]time.Duration // from, to; to is 0 while still away
+}
+
+func (a *absences) begin(at time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.list); n == 0 || a.list[n-1][1] != 0 {
+		a.list = append(a.list, [2]time.Duration{at, 0})
+	}
+}
+
+func (a *absences) end(at time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if n := len(a.list); n > 0 && a.list[n-1][1] == 0 {
+		a.list[n-1][1] = at
+	}
+}
+
+// missed reports whether one single absence kept a message from arriving: it had
+// begun by the time the message could arrive, and it outlasted the chat. Someone
+// who came back even once before the chat ended should have been given it.
+func (a *absences) missed(sent, ended time.Duration) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, x := range a.list {
+		if ended != 0 && x[0] <= sent+settleAfter && (x[1] == 0 || x[1] >= ended) && (x[1] == 0 || x[1] > sent) {
+			return true
+		}
+	}
+	return false
 }
 
 type frame struct {
@@ -305,11 +342,13 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 			return false
 		case <-u.drop:
 			u.everDown.Store(true)
+			u.away.begin(w.since())
 			w.disconnects.Add(1)
 			ws.CloseNow()
 			return true
 		case <-u.slowDown:
 			u.everDown.Store(true)
+			u.away.begin(w.since())
 			u.slow.Store(true)
 			return true
 		case <-closed:
@@ -317,6 +356,7 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 				return false
 			}
 			u.everDown.Store(true)
+			u.away.begin(w.since())
 			w.disconnects.Add(1)
 			return true
 		case <-next.C:
@@ -383,6 +423,7 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 						say(seq)
 					}
 					chatting()
+					u.away.end(w.since())
 					continue
 				}
 				if f.State == "chat" {
@@ -391,6 +432,7 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 				if st.room != nil {
 					leave() // the server gave up holding it
 				}
+				u.away.end(w.since())
 				rejoin.Reset(jitter(time.Second))
 			case "matched":
 				if st.room != nil {

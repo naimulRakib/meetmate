@@ -29,6 +29,7 @@ type messageCounts struct {
 	ViaHistory    int64 `json:"deliveredByHistoryAfterReconnect"`
 	Rejected      int64 `json:"refusedByServer"`
 	InEndedChat   int64 `json:"neverArrivedBecauseTheChatEnded"`
+	ReceiverAway  int64 `json:"receiverWasOfflineUntilTheChatEnded"`
 	Lost          int64 `json:"lost"`
 	LostAcked     int64 `json:"lostAfterAck"`
 	ToSlowClients int64 `json:"undeliveredToSlowClients"`
@@ -360,6 +361,8 @@ func count(w *world) messageCounts {
 					c.ToSlowClients++
 				case ended != 0 && ended-m.sent < settleAfter:
 					c.InEndedChat++
+				case peer >= 0 && w.users[peer].away.missed(m.sent, ended):
+					c.ReceiverAway++
 				default:
 					when := "never ended"
 					if ended != 0 {
