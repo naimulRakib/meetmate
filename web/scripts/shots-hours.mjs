@@ -1,7 +1,6 @@
 // Screenshots of closed hours: Home before and after verifying, the warning in
 // an open chat, and a chat ended by the clock. Waits for a real closing minute.
-import { chromium } from "playwright";
-import { check, startServer } from "./harness.mjs";
+import { check, launch, shotsDir, sizes, startServer } from "./harness.mjs";
 
 const zone = "Asia/Dhaka";
 const hhmm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" });
@@ -11,14 +10,14 @@ const server = await startServer(8195, {
   OPEN_HOURS: `${hhmm(closes - 3 * 3600_000)}-${hhmm(closes)}`, OPEN_TIMEZONE: zone,
   OPERATOR_NAME: "Example Operator", CONTACT_EMAIL: "help@meetmate.example",
 });
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launch();
 const problems = [];
 let count = 0;
 let people = 0;
 
 const shot = async (page, name) => {
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `../screenshots/hours/${name}.png` });
+  await page.screenshot({ path: `${shotsDir("hours")}/${name}.png` });
   problems.push(...await check(page, name));
   count++;
 };
@@ -59,7 +58,7 @@ async function verify(u, lang) {
 
 try {
   const chats = [];
-  for (const [width, height] of [[360, 640], [390, 844]])
+  for (const [width, height] of sizes([[360, 640], [390, 844]]))
     for (const lang of ["bn", "en"]) {
       const a = await person(width, height, lang), b = await person(width, height, lang);
       for (const u of [a, b]) await verify(u, lang);

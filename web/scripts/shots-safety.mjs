@@ -1,10 +1,9 @@
 // Screenshots of the safety screens at 360 and 390 px in both languages, and of
 // the admin pages at 1280 px. Takes several minutes.
-import { chromium } from "playwright";
-import { ADMIN_PASSWORD, check, openAdmin, startServer } from "./harness.mjs";
+import { ADMIN_PASSWORD, check, launch, openAdmin, shotsDir, sizes, startServer } from "./harness.mjs";
 
 const server = await startServer(8194, { OPERATOR_NAME: "Example Operator", CONTACT_EMAIL: "help@meetmate.example" });
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launch();
 const problems = [];
 let count = 0;
 let people = 0;
@@ -20,7 +19,7 @@ const words = {
 
 const shot = async (page, name, wait = 350) => {
   await page.waitForTimeout(wait);
-  await page.screenshot({ path: `../screenshots/safety/${name}.png` });
+  await page.screenshot({ path: `${shotsDir("safety")}/${name}.png` });
   problems.push(...await check(page, name));
   count++;
 };
@@ -208,7 +207,7 @@ async function adminShots(admin) {
   await shot(admin, "admin-queue-keyboard");
   await admin.keyboard.press("Enter");
   await admin.locator(".transcript, h2").first().waitFor();
-  await admin.screenshot({ path: "../screenshots/safety/admin-report-full.png", fullPage: true });
+  await admin.screenshot({ path: `${shotsDir("safety")}/admin-report-full.png`, fullPage: true });
   await shot(admin, "admin-report");
   await page("appeals", "/appeals");
   await page("campuses", "/campuses");
@@ -218,7 +217,7 @@ async function adminShots(admin) {
 
 try {
   const admin = await openAdmin(browser, server);
-  for (const [width, height] of [[360, 640], [390, 844]])
+  for (const [width, height] of sizes([[360, 640], [390, 844]]))
     for (const lang of ["bn", "en"]) {
       await run(width, height, lang, admin);
       console.log(`done ${width} ${lang}`);

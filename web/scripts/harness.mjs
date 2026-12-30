@@ -4,8 +4,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as playwright from "playwright";
 
 const root = resolve(fileURLToPath(import.meta.url), "../../..");
+
+// BROWSER=firefox or webkit runs the same checks elsewhere, and SIZES=320x568,768x1024
+// at other sizes. Other browsers write to their own folder.
+const engine = process.env.BROWSER ?? "chrome";
+export const launch = () => engine === "chrome" ? playwright.chromium.launch({ channel: "chrome" }) : playwright[engine].launch();
+export const sizes = (list) => process.env.SIZES?.split(",").map((s) => s.split("x").map(Number)) ?? list;
+export const shotsDir = (name) => `../screenshots/${engine === "chrome" ? "" : engine + "-"}${name}`;
 
 export const ADMIN_PASSWORD = "browser-test-password";
 
