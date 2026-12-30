@@ -411,3 +411,11 @@ func TestLoginWithoutMail(t *testing.T) {
 		}
 	}
 }
+
+func TestCameraOnlyForThisSite(t *testing.T) {
+	rec := httptest.NewRecorder()
+	(&Server{}).Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/none.js", nil))
+	if got := rec.Header().Get("Permissions-Policy"); got != "camera=(self), microphone=(), geolocation=()" {
+		t.Errorf("Permissions-Policy = %q", got)
+	}
+}

@@ -61,6 +61,9 @@ outside testing uses the app.
     optional, never checked, and kept only on their phone and in server memory.
     Does this need separate consent? Is choosing by gender allowed, and is
     saying "we don't check it" enough if someone lies?
+25. The optional camera check guesses man or woman from a face. It runs only in
+    the visitor's browser: nothing is sent or kept. Does it still count as
+    handling biometric data, and is the short text before the camera enough consent?
 
 ## The two minutes after deletion
 24. After "Delete my data" the pass key and campus stay for 2 minutes even with

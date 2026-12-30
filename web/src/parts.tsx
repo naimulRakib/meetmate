@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { interests, type Key, type Lang, type T } from "./i18n";
 import { BackIcon } from "./icons";
 import type { Operator } from "./api";
+import { FaceCheck } from "./face/FaceCheck";
 import type { Gender, Prefs, Scope } from "./prefs";
 
 /** The line under Home, the info menu and Settings. */
@@ -46,6 +47,7 @@ export function PrefsFields({ t, lang, prefs, onChange }: {
         <legend>{t("gender")}</legend>
         {pick("gender", "unsaid")}
         <p class="quiet meta" id="gender-hint">{t("genderHint")}</p>
+        {prefs.gender && <FaceCheck key={prefs.gender} t={t} claimed={prefs.gender} />}
       </fieldset>
       <fieldset class="group">
         <legend>{t("scope")}</legend>

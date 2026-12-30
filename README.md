@@ -73,6 +73,19 @@ silent until you click the page.
 Each decision closes only the report you opened. An under-18 hold ends only with
 **End the under-18 hold** or an accepted appeal.
 
+## The optional camera check
+
+After choosing "ছেলে" or "মেয়ে" (Settings or preferences) a person can tap "Camera দিয়ে দেখো".
+They blink twice and a small trained model guesses man or woman. About 4 MB is loaded from this
+server on the first tap, and it all runs in their browser: no picture or result is sent, stored or
+shown to the other person.
+
+- It is a guess, not proof. A video, a fake camera or a changed page can fool it, and its accuracy
+  on Bangladeshi students has not been measured.
+- Browsers give the camera only to https and localhost. On the phone link (`http://192.168...`)
+  the page explains that and nothing else changes.
+- Model files and licences are in `web/public/face/`.
+
 ## Opening hours and who runs it
 
 In `.env`, then restart:
@@ -124,7 +137,8 @@ Browser test and screenshots need Google Chrome installed:
     cd web
     npm ci
     npm run build
-    npm run e2e      # chat flow, then report, ban, verify again, appeal (about 2 min)
+    npm test         # the blink counter
+    npm run e2e      # chat flow, then report, ban, verify again, appeal, camera check (about 3 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
 
 After `npx playwright install firefox webkit`, put `BROWSER=firefox` or

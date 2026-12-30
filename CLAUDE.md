@@ -99,6 +99,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Gender and gender wish are self-declared. They live on the phone and in server RAM only: never in the
   database, logs, reports, admin pages or the other person's screen. "Not said" meets only those who want anyone.
   Waiting lists are split by gender and wish, so a lopsided crowd starves nobody.
+- Optional camera check (owner's request, `web/src/face/`): blink twice, then a guess of man or woman, compared
+  with "আমি". Trained models are served from `/face/` and run only in the browser, loaded on tap. No picture,
+  measurement or result is sent, stored, logged or shown to anyone else, and it changes no setting. Always call
+  it a guess, never "verified". Never use the model's age guess. Needs https or localhost.
 - Both users' scopes and gender wishes must agree. "Other campuses" rotates across other campus queues so the own campus
   cannot fill the window and starve them.
 - Interests: uint64 bitmask, overlap = popcount(a & b).
