@@ -231,6 +231,12 @@ func runStage(srv *server, s stage, out string, profile bool) (stageResult, bool
 		case <-time.After(6 * time.Minute):
 			res.Failed = append(res.Failed, "the server did not exit")
 		}
+		// The server ended the chats that were still open.
+		exited := int64(w.since())
+		w.rooms.Range(func(_, v any) bool {
+			v.(*chatRoom).ended.CompareAndSwap(0, exited)
+			return true
+		})
 		res.Shutdown.ExitedIn = time.Since(at).Seconds()
 		if srv.exitErr != nil {
 			res.Shutdown.ExitError = srv.exitErr.Error()
