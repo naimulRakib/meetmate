@@ -1,0 +1,32 @@
+# Never delivered; the sender is told. Threats, sexual demands and slurs.
+# One word or phrase per line, whole words only.
+
+# Threats
+i will kill you
+ill kill you
+i will rape you
+tore mere felbo
+toke mere felbo
+tomake mere felbo
+তোকে মেরে ফেলব
+তোমাকে মেরে ফেলব
+তোরে মাইরা ফেলমু
+তোকে ধর্ষণ করব
+এসিড মারব
+acid marbo
+
+# Sexual demands
+send nudes
+send me nudes
+nude pic dao
+nude dao
+ন্যুড দাও
+ন্যাংটা ছবি দাও
+motherfucker
+madarchod
+মাদারচোদ
+তোর মাকে চুদি
+
+# Slurs
+malaun
+মালাউন

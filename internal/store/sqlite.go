@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -12,46 +14,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schema = `
-CREATE TABLE IF NOT EXISTS campuses (
-  id     INTEGER PRIMARY KEY,
-  domain TEXT NOT NULL UNIQUE,
-  name   TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'new'
-);
-CREATE TABLE IF NOT EXISTS passes (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  email_hmac     BLOB NOT NULL UNIQUE,
-  campus_id      INTEGER NOT NULL REFERENCES campuses(id),
-  verified_until INTEGER,
-  banned_until   INTEGER
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token_hash BLOB PRIMARY KEY,
-  pass_id    INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS sessions_pass ON sessions(pass_id);
-CREATE TABLE IF NOT EXISTS blocks (
-  low_id  INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
-  high_id INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
-  PRIMARY KEY (low_id, high_id),
-  CHECK (low_id < high_id)
-);
-CREATE INDEX IF NOT EXISTS blocks_high ON blocks(high_id);
-CREATE TABLE IF NOT EXISTS reports (
-  id          INTEGER PRIMARY KEY,
-  reporter_id INTEGER REFERENCES passes(id) ON DELETE SET NULL,
-  reported_id INTEGER REFERENCES passes(id) ON DELETE SET NULL,
-  reason      TEXT NOT NULL,
-  transcript  TEXT NOT NULL DEFAULT '',
-  status      TEXT NOT NULL DEFAULT 'open',
-  created_at  INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS reports_open ON reports(created_at) WHERE status = 'open';
-`
-
-type SQLite struct{ db *sql.DB }
+type SQLite struct {
+	db   *sql.DB
+	path string
+}
 
 // Open creates or opens the database file, in WAL mode with foreign keys on.
 func Open(path string) (*SQLite, error) {
@@ -67,11 +33,53 @@ func Open(path string) (*SQLite, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(schema); err != nil {
+	s := &SQLite{db, path}
+	if err := s.migrate(time.Now()); err != nil {
 		db.Close()
-		return nil, err
+		return nil, fmt.Errorf("migration: %w", err)
 	}
-	return &SQLite{db}, nil
+	return s, nil
+}
+
+const backupSuffix = ".backup-"
+
+// migrate brings the schema up to date, copying an existing database first.
+func (s *SQLite) migrate(now time.Time) error {
+	var done, tables int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&done); err != nil {
+		return err
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table'`).Scan(&tables); err != nil {
+		return err
+	}
+	if done >= len(migrations) {
+		return nil
+	}
+	if tables > 0 {
+		// VACUUM INTO gives one consistent file, including what is still in the WAL.
+		copyTo := fmt.Sprintf("%s%sv%d-%s", s.path, backupSuffix, done, now.Format("20060102-150405.000"))
+		if _, err := s.db.Exec(`VACUUM INTO ?`, copyTo); err != nil {
+			return fmt.Errorf("backup: %w", err)
+		}
+		log.Printf("database backed up to %s", copyTo)
+	}
+	for i := done; i < len(migrations); i++ {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(migrations[i]); err == nil {
+			_, err = tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, i+1))
+		}
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *SQLite) Close() error { return s.db.Close() }
@@ -147,38 +155,5 @@ func (s *SQLite) Blocked(ctx context.Context, passID int64) ([]int64, error) {
 
 func (s *SQLite) AddBlock(ctx context.Context, a, b int64) error {
 	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO blocks (low_id, high_id) VALUES (?, ?)`, min(a, b), max(a, b))
-	return err
-}
-
-func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, q := range []string{
-		`DELETE FROM sessions WHERE pass_id = ?1`,
-		`DELETE FROM blocks WHERE low_id = ?1 OR high_id = ?1`,
-	} {
-		if _, err := tx.ExecContext(ctx, q, passID); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM passes WHERE id = ? AND (banned_until IS NULL OR banned_until <= ?)`, passID, now.Unix()); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE passes SET verified_until = NULL WHERE id = ?`, passID); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx,
-		`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?)`, now.Unix())
 	return err
 }

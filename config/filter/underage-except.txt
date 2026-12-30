@@ -1,0 +1,6 @@
+# If any of these also matches, the message is not about the writer's age today.
+(?:^| )(?:was|were|when|chilo|chilam|silo|jokhon|ago|for)(?: |$)
+(?:^| )(?:ছিল|ছিলো|ছিলাম|যখন|আগে|ধরে|থেকে)(?: |$)
+(?:^| )(?:dhore|theke)(?: |$)
+# "age" is also Banglish for "before": only after a length of time.
+(?:^| )(?:bochor|bosor|mash|din) age(?: |$)

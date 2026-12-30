@@ -1,0 +1,39 @@
+# Delivered, but hidden until the reader taps. One word or phrase per line.
+# Whole words only. Case, stretched letters and swaps like sh1t are handled.
+# Changes are picked up within a few seconds, without a restart.
+
+# English
+fuck
+fucking
+fucker
+shit
+bullshit
+bitch
+asshole
+bastard
+dick
+slut
+whore
+
+# Banglish
+bokachoda
+chudi
+chudir
+khanki
+magi
+haramjada
+haramzada
+kuttar baccha
+shuorer baccha
+
+# Bangla
+বাল
+বোকাচোদা
+চুদি
+চুদির
+খানকি
+মাগি
+মাগী
+হারামজাদা
+কুত্তার বাচ্চা
+শুয়োরের বাচ্চা

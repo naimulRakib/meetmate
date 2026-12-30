@@ -13,6 +13,7 @@ var ErrNotFound = errors.New("not found")
 const (
 	CampusNew     = "new"
 	CampusBlocked = "blocked"
+	CampusOK      = "ok"
 )
 
 type Campus struct {
@@ -44,10 +45,13 @@ type Store interface {
 	// Blocked lists every pass blocked by, or blocking, passID.
 	Blocked(ctx context.Context, passID int64) ([]int64, error)
 	AddBlock(ctx context.Context, a, b int64) error
-	// DeleteData removes the pass, its sessions and blocks. With an active ban
-	// it keeps only the email key, campus and ban end date.
+	// DeleteData removes the pass, its sessions and blocks. An active ban or an
+	// open report about the pass keeps the email key and campus until it is over.
 	DeleteData(ctx context.Context, passID int64, now time.Time) error
-	// Cleanup drops expired sessions and remnants of finished bans.
+	// Cleanup applies the retention rules.
 	Cleanup(ctx context.Context, now time.Time) error
 	Close() error
+
+	Safety
+	Admin
 }

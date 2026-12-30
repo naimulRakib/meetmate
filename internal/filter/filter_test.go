@@ -1,0 +1,97 @@
+package filter
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+const starter = "../../config/filter"
+
+func check(t *testing.T, f *Filter, want Level, texts ...string) {
+	t.Helper()
+	for _, s := range texts {
+		if got := f.Check(s); got != want {
+			t.Errorf("Check(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestWords(t *testing.T) {
+	f, err := Load(starter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, f, Mild,
+		// English, with the usual disguises
+		"fuck", "FUCK off", "fuuuuck", "f u c k", "sh1t", "sh!t", "b!tch", "$hit", "a$$hole", "ｆｕｃｋ", "fu\u200bck", "what the shit!",
+		// Banglish
+		"tui ekta bokachoda", "Kuttar Baccha", "haramjada re", "khaaaanki",
+		// Bangla
+		"তুই একটা হারামজাদা", "কুত্তার  বাচ্চা।", "বা\u200cল", "খানকিিিি", "শুয়োরের বাচ্চা",
+	)
+	check(t, f, Severe,
+		"I will kill you", "i'll kill you", "tore mere felbo", "তোকে মেরে ফেলব!", "send nudes", "motherfucker", "মালাউন",
+	)
+	// Ordinary words that contain or resemble listed ones.
+	check(t, f, Clean,
+		"Scunthorpe", "shitake mushroom", "dickens", "bitchumen", "assignment", "class", "bass guitar",
+		"good book", "as usual", "magician", "magic", "I will kill time", "shift", "bokul",
+		"বালক", "বালিশ", "বালতি", "সকাল বেলা", "মাগিফ", "মাগনা", "চুড়ি", "হারাম জিনিস খাই না", "কুকুরের বাচ্চা টা কিউট",
+		"hi!", "wow!! 100", "price 450$", "room 101", "আমার roll ১২",
+	)
+}
+
+func TestUnderage(t *testing.T) {
+	f, err := Load(starter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, f, Underage,
+		"I am 17", "i'm 16.", "im 15 years old", "I’m only 14!", "my age is 17", "i am seventeen", "I'm in class 9",
+		"amar boyos 17", "amar age 16", "ami 15 bochor er", "ami class nine e pori",
+		"আমার বয়স ১৭", "আমার বয়স ১৬ বছর", "আমি ১৫ বছরের", "আমি ক্লাস নাইনে পড়ি", "আমি ক্লাস ১০ এ পড়ি",
+		"hello, i am 17, you?", "i a\u200bm 16",
+	)
+	check(t, f, Clean,
+		"I am 21", "i am 18", "I'm 17 minutes late", "i am 16 batch", "when I was 16", "I was 15 then",
+		"my brother is 15 years old", "I have 12 books", "im 10/10 sure", "I'm in class right now",
+		"ami 17 tarikh e ashbo", "amar boyos 22", "ami 15 bochor dhore dhakay", "amar boyos jokhon 16 chilo",
+		"আমার বয়স ২২", "আমার ভাইয়ের বয়স ১৫", "আমি ১৫ বছর ধরে ঢাকায়", "আমার বয়স যখন ১৬ ছিল", "আমি ১৭ তারিখে আসব", "আমি ১৭ ব্যাচ",
+	)
+}
+
+func TestReload(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string, at time.Time) {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		os.Chtimes(p, at, at)
+	}
+	now := time.Now()
+	for _, name := range files {
+		write(name, "", now)
+	}
+	f, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, f, Clean, "banana")
+	write("mild.txt", "banana\n", now.Add(time.Second))
+	if changed, err := f.Reload(); !changed || err != nil {
+		t.Fatal(changed, err)
+	}
+	check(t, f, Mild, "a banana!")
+	// A broken file keeps the lists that work.
+	write("underage.txt", "([", now.Add(2*time.Second))
+	if _, err := f.Reload(); err == nil {
+		t.Fatal("bad pattern accepted")
+	}
+	check(t, f, Mild, "banana")
+	if _, err := Load(t.TempDir()); err == nil {
+		t.Fatal("missing lists accepted")
+	}
+}

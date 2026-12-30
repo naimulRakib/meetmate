@@ -1,0 +1,22 @@
+# A message saying "I am under 18" is not delivered and ends the chat.
+# One regular expression per line. Text is lower-cased, digits are 0-9,
+# apostrophes are gone, and . ! ? , । all read as " . ".
+# {age} = 11 to 17 as digits or words. {end} = end of a sentence.
+
+# English
+(?:^| )(?:i am|im|i m) (?:only |just )?{age}{end}
+(?:^| )(?:i am|im|i m) (?:only |just )?{age} (?:years?|yrs?|yo|y o)(?: old)?(?: |$)
+(?:^| )(?:i am|im|i m) (?:only |just )?{age} (?:btw|only)(?: |$)
+(?:^| )my age is (?:only )?{age}(?: |$)
+(?:^| )(?:i am|im|i m) (?:in|a student of) (?:class|grade) (?:[1-9]|10)(?: |$)
+
+# Banglish
+(?:^| )(?:amar|amr) (?:boyos|boyosh|boyes|age) (?:matro |sobe )?{age}(?: |$)
+(?:^| )(?:amar|amr) {age} (?:bochor|bosor) (?:boyos|boyosh)
+(?:^| )ami (?:matro |sobe )?{age} (?:bochor|bosor|bochorer|years?)(?: |$)
+(?:^| )ami class (?:[1-9]|10|five|six|seven|eight|nine|ten) ?(?:e|a) (?:pori|porchi)
+
+# Bangla
+(?:^| )আমার (?:বয়স|বয়েস) (?:মাত্র |সবে )?{age}(?: |$|টা)
+(?:^| )আমি (?:মাত্র |সবে )?{age} (?:বছর|বছরের)(?: |$)
+(?:^| )আমি (?:ক্লাস|শ্রেণি) (?:[1-9]|10|সিক্স|সেভেন|এইট|নাইন|টেন)(?:ে| এ)? পড়ি

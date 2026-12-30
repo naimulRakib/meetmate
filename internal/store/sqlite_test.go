@@ -17,7 +17,7 @@ func open(t *testing.T) *SQLite {
 	return s
 }
 
-func count(t *testing.T, s *SQLite, query string) (n int) {
+func rows(t *testing.T, s *SQLite, query string) (n int) {
 	if err := s.db.QueryRow(query).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func TestPragmasAndCampus(t *testing.T) {
 	s, ctx := open(t), context.Background()
 	var mode string
 	s.db.QueryRow(`PRAGMA journal_mode`).Scan(&mode)
-	if mode != "wal" || count(t, s, `PRAGMA foreign_keys`) != 1 {
+	if mode != "wal" || rows(t, s, `PRAGMA foreign_keys`) != 1 {
 		t.Fatalf("journal_mode=%s", mode)
 	}
 	c, err := s.EnsureCampus(ctx, "buet.ac.bd")
@@ -69,11 +69,11 @@ func TestSessionsBlocksAndDelete(t *testing.T) {
 	if err := s.DeleteData(ctx, b, now); err != nil {
 		t.Fatal(err)
 	}
-	if count(t, s, `SELECT count(*) FROM sessions`) != 0 || count(t, s, `SELECT count(*) FROM blocks`) != 0 {
+	if rows(t, s, `SELECT count(*) FROM sessions`) != 0 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
 		t.Fatal("sessions or blocks left behind")
 	}
-	if count(t, s, `SELECT count(*) FROM passes`) != 1 ||
-		count(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL AND banned_until IS NOT NULL`) != 1 {
+	if rows(t, s, `SELECT count(*) FROM passes`) != 1 ||
+		rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL AND banned_until IS NOT NULL`) != 1 {
 		t.Fatal("ban remnant wrong")
 	}
 	back, _ := s.SavePass(ctx, []byte("b"), c.ID, now.Add(time.Hour))
@@ -83,7 +83,7 @@ func TestSessionsBlocksAndDelete(t *testing.T) {
 	}
 	s.DeleteData(ctx, back, now)
 	s.Cleanup(ctx, now.Add(48*time.Hour))
-	if count(t, s, `SELECT count(*) FROM passes`) != 0 {
+	if rows(t, s, `SELECT count(*) FROM passes`) != 0 {
 		t.Fatal("remnant kept after the ban ended")
 	}
 }
