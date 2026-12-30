@@ -105,7 +105,7 @@ func stepLabel(s string) string {
 
 func until(t time.Time) string {
 	if !t.Before(store.Forever) {
-		return "no end date"
+		return "further notice"
 	}
 	return t.Format("2 Jan 2006, 15:04")
 }

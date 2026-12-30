@@ -1,7 +1,7 @@
 // Screenshots of every screen at 360, 390 and 1280 px in both languages, with
 // layout and contrast checks. Run: npm run build && npm run shots
 import { chromium } from "playwright";
-import { startServer } from "./harness.mjs";
+import { check, startServer } from "./harness.mjs";
 
 const server = await startServer(8192);
 const browser = await chromium.launch({ channel: "chrome" });
@@ -18,43 +18,6 @@ const words = {
     chat: ["The stairs behind the library. So quiet at noon.", "Nice! Mine is the tea stall. Cha and adda, what else do you need.", "True 😄 Are you a night owl?", "Before exams, definitely."] },
 };
 
-async function check(page, label) {
-  const found = await page.evaluate(() => {
-    const out = [];
-    const rgb = (c) => c.match(/[\d.]+/g).map(Number);
-    const lum = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const behind = (el) => {
-      for (; el; el = el.parentElement) {
-        const c = rgb(getComputedStyle(el).backgroundColor);
-        if ((c[3] ?? 1) > 0.5) return c;
-      }
-      return [255, 255, 255];
-    };
-    const modal = document.querySelector("dialog[open]");
-    for (const el of document.querySelectorAll("body *")) {
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height || el.closest(".sr-only, svg") || (modal && !modal.contains(el))) continue;
-      const name = el.className || el.tagName;
-      if (r.right > innerWidth + 1 || r.left < -1) out.push(`overflows sideways: ${name}`);
-      if (el.matches("button, input:not([type=radio]):not([type=checkbox]), label.row, label.check") && (r.height < 48 || r.width < 48))
-        out.push(`small target: ${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
-      if (el.matches(".card, .bubble") && el.scrollHeight > el.clientHeight + 1) out.push(`clipped: ${name}`);
-      if (el.matches(".actions button, .dock button") && r.bottom > innerHeight + 1) out.push(`below the fold: ${el.textContent}`);
-      const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-      if (text && !el.closest(":disabled")) {
-        const style = getComputedStyle(el);
-        const [hi, lo] = [lum(rgb(style.color)), lum(behind(el))].sort((a, b) => b - a);
-        const large = parseFloat(style.fontSize) >= 24;
-        const ratio = (hi + 0.05) / (lo + 0.05);
-        if (ratio < (large ? 3 : 4.5)) out.push(`contrast ${ratio.toFixed(2)}: ${el.textContent.trim().slice(0, 30)}`);
-      }
-    }
-    return [...new Set(out)];
-  });
-  problems.push(...found.map((p) => `${label}: ${p}`));
-}
-
 async function run(width, height, lang) {
   const w = words[lang];
   async function open() {
@@ -70,7 +33,7 @@ async function run(width, height, lang) {
   const shot = async (page, name, wait = 450) => {
     await page.waitForTimeout(wait);
     await page.screenshot({ path: `../screenshots/app/${width}-${lang}-${name}.png` });
-    await check(page, `${width} ${lang} ${name}`);
+    problems.push(...await check(page, `${width} ${lang} ${name}`));
     count++;
   };
   const mail = () => `student${++people}@du.ac.bd`;

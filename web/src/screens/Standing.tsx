@@ -61,7 +61,7 @@ export function Banned({ t, lang, ban, onRefresh, onSettings, onInfo, onLang }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key | null>(null);
   const date = num(lang, new Date(ban.until * 1000).toLocaleString(lang === "bn" ? "bn-BD" : "en-GB",
-    { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit" }));
+    { day: "numeric", month: "long", year: "numeric", hour: "numeric", minute: "2-digit", hourCycle: "h23" }));
 
   async function submit(e: Event) {
     e.preventDefault();

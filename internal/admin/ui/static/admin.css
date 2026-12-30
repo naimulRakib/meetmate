@@ -27,12 +27,13 @@ dd { margin: 0; }
 .transcript li { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .transcript li.reported { background: #fdf3f2; }
 blockquote { margin: 0 0 12px; padding: 10px 14px; background: #fff; border: 1px solid var(--line); }
-input, button { font: inherit; color: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 4px 12px; }
+input, button { font: inherit; color: inherit; min-height: 48px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; padding: 4px 12px; }
 button { cursor: pointer; }
 button.main { background: var(--green); border-color: var(--green); color: #fff; }
 button.danger { color: var(--red); border-color: var(--red); }
 .decide label, .login label { display: block; font-weight: 600; }
 .decide input[name=why] { width: 100%; max-width: 560px; }
-.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+main:has(.login) > .error { max-width: 320px; margin: 8vh auto -8vh; }
 .inline { display: flex; gap: 8px; flex-wrap: wrap; }
 .login { max-width: 320px; margin: 10vh auto; display: flex; flex-direction: column; gap: 10px; }

@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "shots": "node scripts/shots.mjs",
+    "shots": "node scripts/shots.mjs && node scripts/shots-safety.mjs",
     "e2e": "node scripts/e2e.mjs && node scripts/safety.mjs"
   },
   "dependencies": {
