@@ -43,7 +43,7 @@ export class Session {
   private ws: WebSocket | null = null;
   private ready = false;
   private wanted = false; // should a socket be open?
-  private prefs: Prefs = { scope: "all", interests: 0 };
+  private prefs: Prefs = { scope: "all", interests: 0, gender: "", wants: "" };
   private leftRoom = "";
   private attempts = 0;
   private lastHeard = 0;
@@ -86,9 +86,9 @@ export class Session {
     else this.open();
   }
 
-  /** Change the scope of the search in progress. */
-  widen() {
-    this.prefs = { ...this.prefs, scope: "all" };
+  /** Change what the search in progress accepts. */
+  widen(to: Partial<Prefs>) {
+    this.prefs = { ...this.prefs, ...to };
     if (this.ready) this.join();
   }
 
@@ -128,9 +128,9 @@ export class Session {
   }
 
   /** End this chat and look for someone new. */
-  next() {
+  next(prefs: Prefs) {
     this.leaveRoom();
-    this.search(this.prefs);
+    this.search(prefs);
   }
 
   /** Send a report. The server uses its own copy of the chat. */
@@ -172,7 +172,8 @@ export class Session {
   }
 
   private join() {
-    this.transmit({ t: "join", scope: this.prefs.scope, interests: this.prefs.interests });
+    const { scope, interests, gender, wants } = this.prefs;
+    this.transmit({ t: "join", scope, interests, gender, wants });
   }
 
   private open() {

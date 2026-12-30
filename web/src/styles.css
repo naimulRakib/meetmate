@@ -225,6 +225,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; }
 .row + .row { border-top: 1px solid var(--line); }
 .row input { width: 22px; height: 22px; accent-color: var(--green); }
+.invite .btn-text { display: inline-flex; align-items: center; gap: 8px; }
+.choices + .meta { margin-top: 10px; }
+.invite .link { user-select: all; overflow-wrap: anywhere; color: var(--ink); }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
 .choice { padding: 0 16px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius); transition: background-color var(--fast); }
 .choice[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: var(--surface); }

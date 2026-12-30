@@ -260,3 +260,57 @@ func TestNoStarvationForAll(t *testing.T) {
 		t.Error("someone wanting only this campus was not found")
 	}
 }
+
+func TestGenderAgreement(t *testing.T) {
+	ok := func(wish, is Gender) bool { return wish == Unsaid || wish == is }
+	for g1 := Unsaid; g1 <= Woman; g1++ {
+		for w1 := Unsaid; w1 <= Woman; w1++ {
+			for g2 := Unsaid; g2 <= Woman; g2++ {
+				for w2 := Unsaid; w2 <= Woman; w2++ {
+					for _, c := range []struct {
+						scope  Scope
+						campus int64
+					}{{ScopeAll, 1}, {ScopeAll, 2}, {ScopeOwn, 1}, {ScopeOther, 2}} {
+						a, b := seeker(1, 1, c.scope), seeker(2, c.campus, c.scope)
+						a.Gender, a.Wants, b.Gender, b.Wants = g1, w1, g2, w2
+						if got, want := pair(a, b), ok(w1, g2) && ok(w2, g1); got != want {
+							t.Errorf("is %d wants %d, is %d wants %d, %+v: matched=%v want %v", g1, w1, g2, w2, c, got, want)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// With nine men for each woman, women who want women, or anyone at all, must
+// still be found at once behind the crowd, in every scope.
+func TestNoStarvationByGender(t *testing.T) {
+	for _, scope := range []Scope{ScopeAll, ScopeOwn, ScopeOther} {
+		q := newQueue()
+		for i := int64(1); i <= 900; i++ { // cannot match each other
+			s := seeker(i, i%3, scope)
+			s.Gender, s.Wants = Man, Woman
+			q.join(s, t0)
+		}
+		if len(q.pending) != 0 {
+			t.Fatal("men who want women were matched together")
+		}
+		campus := map[Scope]int64{ScopeAll: 1, ScopeOwn: 0, ScopeOther: 1}[scope]
+		for i, want := range []Gender{Woman, Woman} {
+			s := seeker(1000+int64(i), int64(i)*campus, scope)
+			s.Gender, s.Wants = Woman, want
+			q.join(s, t0.Add(time.Second))
+		}
+		if len(q.pending) != 1 || q.pending[0].A.Pass != 1000 {
+			t.Errorf("scope %d: two women who want women did not meet", scope)
+		}
+		q.pending = nil
+		s := seeker(2000, 1, scope)
+		s.Gender = Woman
+		q.join(s, t0.Add(time.Second))
+		if len(q.pending) != 1 || q.pending[0].A.Pass > 3 {
+			t.Errorf("scope %d: the longest-waiting man was not found: %+v", scope, q.pending)
+		}
+	}
+}

@@ -63,3 +63,30 @@ func BenchmarkRetryRound10k(b *testing.B) {
 		q.retry(now)
 	}
 }
+
+// Nine men who want women for each woman: a man's search finds nobody, and a
+// woman's finds the longest-waiting man.
+func BenchmarkJoinUnevenGenders10k(b *testing.B) {
+	q := newQueue()
+	man := func(p int64) Seeker {
+		return Seeker{Pass: p, Campus: p % 100, Gender: Man, Wants: Woman}
+	}
+	for p := int64(1); p <= waiting; p++ {
+		q.insert(man(p), t0)
+	}
+	next := int64(waiting + 1)
+	for b.Loop() {
+		for range 9 {
+			q.search(q.insert(man(next), t0), t0)
+			q.leave(next)
+			next++
+		}
+		q.join(Seeker{Pass: next, Campus: 1, Gender: Woman, Wants: Man}, t0)
+		m := q.pending[0]
+		q.pending = q.pending[:0]
+		clear(q.busy)
+		clear(q.recent)
+		q.insert(m.A, t0)
+		next++
+	}
+}

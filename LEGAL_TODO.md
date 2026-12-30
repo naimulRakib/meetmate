@@ -54,3 +54,9 @@ outside testing uses the app.
     (`config/emergency.json`).
 21. May university mail domains be used this way? Is "not an official app" enough?
 22. If mail or hosting is outside Bangladesh, may data go there?
+
+## Choosing by gender
+23. People may say they are a man or a woman and choose who to meet. It is
+    optional, never checked, and kept only on their phone and in server memory.
+    Does this need separate consent? Is choosing by gender allowed, and is
+    saying "we don't check it" enough if someone lies?

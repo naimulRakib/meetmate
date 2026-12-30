@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { me, warningSeen, type Me } from "./api";
 import { num, translator, type Lang } from "./i18n";
 import { Notice } from "./parts";
-import { loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { forgetPrefs, loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { Chat } from "./screens/Chat";
 import { Home } from "./screens/Home";
 import { Info, type InfoPage } from "./screens/Info";
@@ -169,6 +169,7 @@ export function App() {
       <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
         onLang={changeLang} onBack={goHome} onInfo={setInfo}
         onDeleted={(banned) => {
+          setPrefs(forgetPrefs());
           setNotice(banned ? "deletedBanned" : "deleted");
           setWho({ ...who, verified: false, restriction: undefined, warning: undefined });
           setScreen("home");
@@ -190,7 +191,7 @@ export function App() {
       }} />;
   }
   if (screen === "talk" && (chat.phase === "reported" || chat.phase === "blocked")) {
-    return <Done t={t} lang={lang} kind={chat.phase} danger={chat.danger} onNext={() => session.current.next()} onHome={goHome} />;
+    return <Done t={t} lang={lang} kind={chat.phase} danger={chat.danger} onNext={() => session.current.next(loadPrefs())} onHome={goHome} />;
   }
   if (screen === "talk" && chat.phase === "underage") {
     return <Underage t={t} onHome={goHome} onRules={() => setInfo("rules")} />;
@@ -208,15 +209,15 @@ export function App() {
   }
   if (screen === "talk" && (chat.phase === "waiting" || chat.phase === "matched")) {
     return (
-      <Waiting key={chat.search} t={t} lang={lang} scope={prefs.scope} matched={chat.phase === "matched"}
-        offline={chat.offline} onCancel={goHome} onWiden={() => session.current.widen()} />
+      <Waiting key={chat.search} t={t} lang={lang} prefs={prefs} matched={chat.phase === "matched"}
+        offline={chat.offline} onCancel={goHome} onWiden={(to) => session.current.widen(to)} />
     );
   }
   if (screen === "talk" && chat.phase !== "off") {
     return (
       <Chat key={chat.search} t={t} lang={lang} chat={chat}
         onSend={(text) => session.current.send(text)} onTyping={() => session.current.typingNow()}
-        onNext={() => session.current.next()} onHome={goHome}
+        onNext={() => session.current.next(loadPrefs())} onHome={goHome}
         onBlock={() => session.current.block()} onReport={(reason, note) => session.current.report(reason, note)} />
     );
   }

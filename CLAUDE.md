@@ -54,7 +54,11 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
   Hint "Mail পাওনি? Spam folder দেখো।" Personal-mail error "এটা ভার্সিটির mail না। .ac.bd বা .edu.bd দিয়ে শেষ হয় এমন mail দাও।"
 - **Preferences** (optional, remembered on device): "আমার campus", "সব campus", "অন্য campus". Interests:
   পড়াশোনা, ক্যারিয়ার, coding, গান, সিনেমা, বই, খেলা, gaming, ভ্রমণ, খাবার, রাত জাগা আড্ডা, শুধু শুনতে চাই.
+  Optional "কথা বলতে চাই" (ছেলে, মেয়ে, যে কেউ) and "আমি" (ছেলে, মেয়ে, বলতে চাই না). Defaults: anyone, not said.
+- **Invite:** a quiet text button "বন্ধুকে ডাকো" on Home and Waiting: share menu, or copies the link on plain http.
+  Plain address only, no tracking.
 - **Waiting:** "একজনকে খুঁজছি" and cancel. After 10 s with a narrower scope: "এখন কেউ নেই। সব campus-এ খুঁজব?"
+  Then, 10 s later, with a gender wish: "এখন এমন কেউ নেই। যে কারো সাথে কথা বলবে?"
 - **Chat:** header "Verified Campus" (never campus or department) and the Safety button. One icebreaker at the start, message
   list, input, Next, typing state, sent state. Partner leaves: "অপরজন চলে গেছে" + "নতুন কাউকে খুঁজি".
 - **Settings:** language, preferences, "আমার data মুছুন" with a clear confirmation.
@@ -91,7 +95,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 ## Matcher
 - One goroutine owns all matching state; others use channels.
 - Waiting users in a per-campus doubly linked list and a global one, map pass id -> node. Join/leave/cancel O(1).
-- Both users' scopes must agree. "Other campuses" rotates across other campus queues so the own campus
+- Gender and gender wish are self-declared. They live on the phone and in server RAM only: never in the
+  database, logs, reports, admin pages or the other person's screen. "Not said" meets only those who want anyone.
+  Waiting lists are split by gender and wish, so a lopsided crowd starves nobody.
+- Both users' scopes and gender wishes must agree. "Other campuses" rotates across other campus queues so the own campus
   cannot fill the window and starve them.
 - Interests: uint64 bitmask, overlap = popcount(a & b).
 - Only people whose scope and campus fit are candidates, so those who never fit hide nobody.

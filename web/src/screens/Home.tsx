@@ -1,6 +1,7 @@
 import { Card } from "../Card";
 import type { Operator } from "../api";
 import { SettingsIcon, ShieldIcon } from "../icons";
+import { Invite } from "../invite";
 import { Footer } from "../parts";
 import type { T } from "../i18n";
 
@@ -34,6 +35,7 @@ export function Home({ t, online, closed, verified, operator, busy, message, err
             <p class="online"><span class="dot" />{t("online", { n: online })}</p>
           )}
         </div>
+        <Invite t={t} />
       </div>
 
       <Footer t={t} operator={operator} />

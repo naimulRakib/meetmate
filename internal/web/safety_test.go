@@ -671,3 +671,30 @@ func TestAdminThroughTunnelWithTrustProxy(t *testing.T) {
 		t.Error("foreign origin accepted", s)
 	}
 }
+
+// Both wishes must fit, and neither side, the admin nor the database learns what
+// anyone said about themselves.
+func TestGenderWishes(t *testing.T) {
+	e := setup(t)
+	a, b, c := e.person("a@du.ac.bd"), e.person("b@du.ac.bd"), e.person("c@buet.ac.bd")
+	a.send(`{"t":"join","scope":"all","gender":"man","wants":"woman"}`)
+	a.next("waiting")
+	b.send(`{"t":"join","scope":"all","gender":"man"}`)
+	b.next("waiting")
+	c.send(`{"t":"join","scope":"all","gender":"woman","wants":"man"}`)
+	c.next("waiting")
+	c.next("matched")
+	fa := a.next("matched") // the longest waiting of the two
+	say(c, a, fa.Room, "1", "hello")
+	if s, _ := e.report(a, fa.Room, "spam"); s != 200 {
+		t.Fatal("report", s)
+	}
+	b.send(`{"t":"join","scope":"all","gender":"nonsense","wants":"<b>"}`) // counts as not said
+	b.next("waiting")
+	for _, f := range []string{e.path, e.path + "-wal"} {
+		data, _ := os.ReadFile(f)
+		if bytes.Contains(data, []byte("woman")) || bytes.Contains(data, []byte("gender")) {
+			t.Error("a gender was written to", filepath.Base(f))
+		}
+	}
+}

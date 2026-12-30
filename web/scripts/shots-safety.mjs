@@ -39,7 +39,7 @@ async function person(width, height, lang) {
   await page.getByRole("checkbox").check();
   await press(w.send);
   await page.locator("#code").fill(await server.code());
-  await page.locator(".choices").waitFor();
+  await page.locator("#interests").waitFor();
   return { context, page, press, say, ready: false };
 }
 

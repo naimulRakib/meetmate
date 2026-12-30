@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { interests, type Lang, type T } from "./i18n";
+import { interests, type Key, type Lang, type T } from "./i18n";
 import { BackIcon } from "./icons";
 import type { Operator } from "./api";
-import type { Prefs, Scope } from "./prefs";
+import type { Gender, Prefs, Scope } from "./prefs";
 
 /** The line under Home, the info menu and Settings. */
 export function Footer({ t, operator }: { t: T; operator?: Operator }) {
@@ -27,8 +27,26 @@ export function TopBar({ t, onBack, children }: { t: T; onBack: () => void; chil
 export function PrefsFields({ t, lang, prefs, onChange }: {
   t: T; lang: Lang; prefs: Prefs; onChange: (p: Prefs) => void;
 }) {
+  const pick = (field: "gender" | "wants", none: Key) => (
+    <div class="choices">
+      {(["man", "woman", ""] as Gender[]).map((g) => (
+        <button type="button" class="choice" key={g} aria-pressed={prefs[field] === g} onClick={() => onChange({ ...prefs, [field]: g })}>
+          {t(g ? `gender_${g}` : none)}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <>
+      <fieldset class="group" id="wants">
+        <legend>{t("wants")}</legend>
+        {pick("wants", "anyone")}
+      </fieldset>
+      <fieldset class="group" id="gender" aria-describedby="gender-hint">
+        <legend>{t("gender")}</legend>
+        {pick("gender", "unsaid")}
+        <p class="quiet meta" id="gender-hint">{t("genderHint")}</p>
+      </fieldset>
       <fieldset class="group">
         <legend>{t("scope")}</legend>
         {(["own", "all", "other"] as Scope[]).map((s) => (
@@ -38,7 +56,7 @@ export function PrefsFields({ t, lang, prefs, onChange }: {
           </label>
         ))}
       </fieldset>
-      <fieldset class="group">
+      <fieldset class="group" id="interests">
         <legend>{t("interests")}</legend>
         <div class="choices">
           {interests[lang].map((name, bit) => {

@@ -160,7 +160,45 @@ try {
   for (const u of [c, d]) await u.see("একজনকে খুঁজছি");
   ok("both pressing Next: both are searching, neither is told the other left");
 
+  for (const u of [c, d]) await u.press("বাতিল করো");
+
+  // Two men, one of whom wants to talk to a woman: they meet only after he agrees.
+  const e = await user("E");
+  await verify(e, "erin@buet.ac.bd");
+  const pick = (u, group, name) => u.page.locator(group).getByRole("button", { name, exact: true }).click();
+  await pick(e, "#wants", "মেয়ে");
+  await pick(e, "#gender", "ছেলে");
+  const sent = [];
+  e.page.on("request", (r) => sent.push(r.url() + (r.postData() ?? "")));
+  await e.press("খোঁজা শুরু করো");
+  await e.see("একজনকে খুঁজছি");
+  await d.press("Chat শুরু করো");
+  await e.see("এখন এমন কেউ নেই। যে কারো সাথে কথা বলবে?");
+  assert.equal(await d.page.getByRole("textbox").count(), 0);
+  await e.press("যে কাউকে খোঁজো");
+  for (const u of [d, e]) await u.page.getByRole("textbox").waitFor();
+  for (const u of [d, e]) assert.doesNotMatch(await u.page.locator("main").innerText(), /ছেলে|মেয়ে/);
+  assert.ok(!sent.some((s) => /woman|man"/.test(s)), "gender left the socket");
+  ok("a wish is kept until its owner widens it; the chat shows nobody's gender");
+
+  await d.page.getByRole("button", { name: /^Next/ }).click();
+  await e.see("অপরজন চলে গেছে");
   await d.press("বাতিল করো");
+  await d.page.evaluate(() => Object.defineProperty(navigator, "share", { configurable: true, value: async (data) => { window.shared = data; } }));
+  await d.press("বন্ধুকে ডাকো");
+  const shared = await d.page.evaluate(() => window.shared);
+  assert.equal(shared.url, server.url);
+  assert.match(shared.text, /নাম নেই, ক্যাম্পাস আছে/);
+  await d.page.evaluate(() => {
+    Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.execCommand = () => { window.copied = document.activeElement.value; return true; };
+  });
+  await d.press("বন্ধুকে ডাকো");
+  await d.see("Link copy হয়েছে।");
+  assert.equal(await d.page.evaluate(() => window.copied), `${shared.text}\n${server.url}`);
+  ok("invite opens the share menu, or copies the link on plain http");
+
   await c.context.clearCookies();
   // In WebKit a service worker would hide this request from the test.
   await c.page.route("**/api/otp/request", (r) => r.fulfill({ status: 400, json: { error: "something_new" } }));

@@ -53,7 +53,7 @@ async function verify(u, lang) {
   await u.page.getByRole("checkbox").check();
   await u.page.getByRole("button", { name: send, exact: true }).click();
   await u.page.locator("#code").fill(await server.code());
-  await u.page.locator(".choices").waitFor();
+  await u.page.locator("#interests").waitFor();
 }
 
 try {

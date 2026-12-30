@@ -19,6 +19,15 @@ const (
 	ScopeOther              // only other campuses
 )
 
+// Gender is what someone says about themselves. Nobody checks it.
+type Gender uint8
+
+const (
+	Unsaid Gender = iota // or, as a wish: anyone
+	Man
+	Woman
+)
+
 const (
 	window        = 32              // candidates checked per search
 	recentKept    = 20              // last partners never matched again
@@ -38,6 +47,8 @@ type Seeker struct {
 	Campus    int64
 	Scope     Scope
 	Interests uint64
+	Gender    Gender
+	Wants     Gender // Unsaid means anyone
 	Blocked   []int64
 	Ticket    uint64
 }
@@ -50,16 +61,79 @@ type node struct {
 	joined   time.Time
 	deadline time.Time
 	// positions in the lists, nil when not in that list
-	group, cross, anywhere *list.Element
+	group, anywhere *list.Element
+}
+
+// kinds is one list for each pair of own gender and wished gender. A search
+// opens only the lists that fit, so the crowded ones hide nobody.
+type kinds [9]list.List
+
+func (n *node) kind() int { return int(n.Gender)*3 + int(n.Wants) }
+
+// fronts adds the first person of every list that fits n: they are who n wants,
+// and want anyone or n.
+func (k *kinds) fronts(n *node, to *cursor) {
+	for g := Unsaid; g <= Woman; g++ {
+		if n.Wants != Unsaid && n.Wants != g {
+			continue
+		}
+		to.add(k[g*3].Front())
+		if n.Gender != Unsaid {
+			to.add(k[g*3+n.Gender].Front())
+		}
+	}
+}
+
+// cursor walks several lists as one, longest-waiting first.
+type cursor struct {
+	at  [12]*list.Element
+	len int
+}
+
+func (c *cursor) add(e *list.Element) {
+	if e != nil {
+		c.at[c.len] = e
+		c.len++
+	}
+}
+
+func (c *cursor) next() *node {
+	var first *node
+	from := 0
+	for i := range c.len {
+		if n := c.at[i].Value.(*node); first == nil || n.joined.Before(first.joined) {
+			first, from = n, i
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	if e := c.at[from].Next(); e != nil {
+		c.at[from] = e
+	} else {
+		c.len--
+		c.at[from] = c.at[c.len]
+	}
+	return first
 }
 
 // A campus keeps its people by who they accept, so no search ever has to skip
-// over a long run of others: own (scope own), all (scope all), other (scope
-// other), and cross (all and other, the ones who accept someone from elsewhere).
+// over a long run of others.
 type campusQueue struct {
-	id                     int64
-	own, all, other, cross list.List
-	ring                   *list.Element // position in queue.ring while cross is non-empty
+	id              int64
+	own, all, other kinds         // by scope
+	waiting, open   int           // people here; those who accept another campus
+	ring            *list.Element // position in queue.ring while open > 0
+}
+
+func (c *campusQueue) list(n *node) *list.List {
+	switch n.Scope {
+	case ScopeOwn:
+		return &c.own[n.kind()]
+	case ScopeOther:
+		return &c.other[n.kind()]
+	}
+	return &c.all[n.kind()]
 }
 
 type queue struct {
@@ -67,8 +141,8 @@ type queue struct {
 	busy     map[int64]bool  // in a room
 	recent   map[int64][]int64
 	campuses map[int64]*campusQueue
-	anywhere list.List // everyone with scope all, oldest first
-	ring     list.List // campuses with a non-empty cross list, rotated
+	anywhere kinds     // everyone with scope all
+	ring     list.List // campuses with someone who accepts another, rotated
 	retries  deadlines
 	pending  []Match
 }
@@ -105,18 +179,13 @@ func (q *queue) insert(s Seeker, now time.Time) *node {
 		c = &campusQueue{id: s.Campus}
 		q.campuses[s.Campus] = c
 	}
-	switch s.Scope {
-	case ScopeOwn:
-		n.group = c.own.PushBack(n)
-	case ScopeAll:
-		n.group = c.all.PushBack(n)
-		n.anywhere = q.anywhere.PushBack(n)
-	case ScopeOther:
-		n.group = c.other.PushBack(n)
+	n.group = c.list(n).PushBack(n)
+	c.waiting++
+	if s.Scope == ScopeAll {
+		n.anywhere = q.anywhere[n.kind()].PushBack(n)
 	}
 	if s.Scope != ScopeOwn {
-		n.cross = c.cross.PushBack(n)
-		if c.ring == nil {
+		if c.open++; c.ring == nil {
 			c.ring = q.ring.PushBack(c)
 		}
 	}
@@ -127,23 +196,17 @@ func (q *queue) insert(s Seeker, now time.Time) *node {
 // remove takes a node out of every list. O(1); its heap entry is dropped later.
 func (q *queue) remove(n *node) {
 	c := q.campuses[n.Campus]
-	switch n.Scope {
-	case ScopeOwn:
-		c.own.Remove(n.group)
-	case ScopeAll:
-		c.all.Remove(n.group)
-		q.anywhere.Remove(n.anywhere)
-	case ScopeOther:
-		c.other.Remove(n.group)
+	c.list(n).Remove(n.group)
+	if n.anywhere != nil {
+		q.anywhere[n.kind()].Remove(n.anywhere)
 	}
-	if n.cross != nil {
-		c.cross.Remove(n.cross)
-		if c.cross.Len() == 0 {
+	if n.Scope != ScopeOwn {
+		if c.open--; c.open == 0 {
 			q.ring.Remove(c.ring)
 			c.ring = nil
 		}
 	}
-	if c.own.Len() == 0 && c.cross.Len() == 0 {
+	if c.waiting--; c.waiting == 0 {
 		delete(q.campuses, n.Campus)
 	}
 	delete(q.nodes, n.Pass)
@@ -157,65 +220,75 @@ func (q *queue) leave(pass int64) bool {
 	return n != nil
 }
 
-// candidates returns at most window of the longest-waiting people whose scope
-// and campus fit n. People who could never fit are not looked at, so however
-// many there are, they hide nobody.
+// candidates returns at most window of the longest-waiting people whose scope,
+// campus and gender wishes fit n. People who could never fit are not looked at,
+// so however many there are, they hide nobody.
 func (q *queue) candidates(n *node) []*node {
 	c := q.campuses[n.Campus]
+	var near cursor
+	out := make([]*node, 0, 2*window)
 	switch n.Scope {
 	case ScopeOwn:
-		if c == nil {
-			return nil
+		if c != nil {
+			c.own.fronts(n, &near)
+			c.all.fronts(n, &near)
 		}
-		return oldest(c.own.Front(), c.all.Front())
+		return near.take(out)
 	case ScopeOther:
-		return q.elsewhere(n.Campus, func(c *campusQueue) *list.Element { return c.cross.Front() })
+		return q.elsewhere(n, out)
 	}
 	// Everyone open to all, own-campus-only people here, and those from other
 	// campuses who want to meet another campus.
-	var own *list.Element
+	q.anywhere.fronts(n, &near)
 	if c != nil {
-		own = c.own.Front()
+		c.own.fronts(n, &near)
 	}
-	out := append(oldest(q.anywhere.Front(), own),
-		q.elsewhere(n.Campus, func(c *campusQueue) *list.Element { return c.other.Front() })...)
+	out = q.elsewhere(n, near.take(out))
 	slices.SortStableFunc(out, func(a, b *node) int { return a.joined.Compare(b.joined) })
 	return out[:min(len(out), window)]
 }
 
-// oldest merges two lists, longest-waiting first, up to window people.
-func oldest(a, b *list.Element) []*node {
-	out := make([]*node, 0, 2*window)
-	for len(out) < window && (a != nil || b != nil) {
-		if b == nil || (a != nil && !b.Value.(*node).joined.Before(a.Value.(*node).joined)) {
-			out, a = append(out, a.Value.(*node)), a.Next()
-		} else {
-			out, b = append(out, b.Value.(*node)), b.Next()
+// take adds up to window people to out.
+func (c *cursor) take(out []*node) []*node {
+	for range window {
+		n := c.next()
+		if n == nil {
+			break
 		}
+		out = append(out, n)
 	}
 	return out
 }
 
-// elsewhere takes one person from each other campus in turn, so no campus fills
-// the window. front picks the list to take from. The campuses rotate, so every
-// one gets its turn.
-func (q *queue) elsewhere(campus int64, front func(*campusQueue) *list.Element) []*node {
-	var heads []*list.Element
-	visited := 0
-	for e := q.ring.Front(); e != nil && len(heads) < window; e = e.Next() {
+// elsewhere adds up to window people from other campuses, one from each campus
+// in turn, so no campus fills the window. The campuses rotate, so every one gets
+// its turn. Someone with scope all has met the others with scope all already.
+func (q *queue) elsewhere(n *node, out []*node) []*node {
+	var from [window]cursor
+	campuses, visited := 0, 0
+	for e := q.ring.Front(); e != nil && campuses < window; e = e.Next() {
 		visited++
-		if c := e.Value.(*campusQueue); c.id != campus {
-			if first := front(c); first != nil {
-				heads = append(heads, first)
-			}
+		c := e.Value.(*campusQueue)
+		if c.id == n.Campus {
+			continue
+		}
+		c.other.fronts(n, &from[campuses])
+		if n.Scope == ScopeOther {
+			c.all.fronts(n, &from[campuses])
+		}
+		if from[campuses].len > 0 {
+			campuses++
 		}
 	}
-	out := make([]*node, 0, window)
-	for more := true; more && len(out) < window; {
+	for left, more := window, true; more && left > 0; {
 		more = false
-		for i, e := range heads {
-			if e != nil && len(out) < window {
-				out, heads[i] = append(out, e.Value.(*node)), e.Next()
+		for i := range campuses {
+			if left == 0 {
+				break
+			}
+			if p := from[i].next(); p != nil {
+				out = append(out, p)
+				left--
 				more = true
 			}
 		}
@@ -225,6 +298,8 @@ func (q *queue) elsewhere(campus int64, front func(*campusQueue) *list.Element) 
 	}
 	return out
 }
+
+func wants(a, b *node) bool { return a.Wants == Unsaid || a.Wants == b.Gender }
 
 func accepts(n *node, campus int64) bool {
 	switch n.Scope {
@@ -237,7 +312,7 @@ func accepts(n *node, campus int64) bool {
 }
 
 func (q *queue) allowed(a, b *node, now time.Time) bool {
-	if a.Pass == b.Pass || !accepts(a, b.Campus) || !accepts(b, a.Campus) ||
+	if a.Pass == b.Pass || !accepts(a, b.Campus) || !accepts(b, a.Campus) || !wants(a, b) || !wants(b, a) ||
 		a.blocked[b.Pass] || b.blocked[a.Pass] {
 		return false
 	}

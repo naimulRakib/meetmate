@@ -1,13 +1,15 @@
 import { useEffect, useState } from "preact/hooks";
 import { Card } from "../Card";
 import { num, type Lang, type T } from "../i18n";
-import type { Scope } from "../prefs";
+import { Invite } from "../invite";
+import type { Prefs } from "../prefs";
 
-export function Waiting({ t, lang, scope, matched, offline, onCancel, onWiden }: {
-  t: T; lang: Lang; scope: Scope; matched: boolean; offline: boolean; onCancel: () => void; onWiden: () => void;
+export function Waiting({ t, lang, prefs, matched, offline, onCancel, onWiden }: {
+  t: T; lang: Lang; prefs: Prefs; matched: boolean; offline: boolean; onCancel: () => void; onWiden: (to: Partial<Prefs>) => void;
 }) {
   const [seconds, setSeconds] = useState(0);
-  const [widened, setWidened] = useState(false);
+  const [wide, setWide] = useState({ scope: prefs.scope === "all", wants: !prefs.wants });
+  const [since, setSince] = useState(0); // when the search was last widened
 
   useEffect(() => {
     const start = Date.now();
@@ -15,8 +17,14 @@ export function Waiting({ t, lang, scope, matched, offline, onCancel, onWiden }:
     return () => clearInterval(id);
   }, []);
 
-  // Only ask; the scope never widens by itself.
-  const ask = !matched && !offline && !widened && scope !== "all" && seconds >= 10;
+  // Only ask, one thing at a time; nothing widens by itself.
+  const narrow = !wide.scope ? "scope" : !wide.wants ? "wants" : null;
+  const ask = !matched && !offline && narrow !== null && seconds - since >= 10;
+  function widen() {
+    setWide({ ...wide, [narrow!]: true });
+    setSince(seconds);
+    onWiden(narrow === "scope" ? { scope: "all" } : { wants: "" });
+  }
   const clock = num(lang, `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
 
   return (
@@ -32,12 +40,13 @@ export function Waiting({ t, lang, scope, matched, offline, onCancel, onWiden }:
       </div>
       {!matched && !ask && <p class="quiet elapsed">{t("elapsed", { t: clock })}</p>}
 
+      {!matched && !ask && <Invite t={t} />}
       <div class="actions">
         {ask && (
           <div class="ask" role="alert">
-            <p class="ask-q">{t("nobody")}</p>
-            <p class="quiet">{t(scope === "own" ? "keepOwn" : "keepOther")}</p>
-            <button class="btn-primary" onClick={() => { setWidened(true); onWiden(); }}>{t("widen")}</button>
+            <p class="ask-q">{t(narrow === "scope" ? "nobody" : "nobodyLike")}</p>
+            <p class="quiet">{t(narrow === "wants" ? "keepWish" : prefs.scope === "own" ? "keepOwn" : "keepOther")}</p>
+            <button class="btn-primary" onClick={widen}>{t(narrow === "scope" ? "widen" : "widenWish")}</button>
           </div>
         )}
         {!matched && <button class="btn-secondary" onClick={onCancel}>{t("cancel")}</button>}

@@ -35,6 +35,8 @@ type in struct {
 	T         string `json:"t"` // join, cancel, msg, typing, next
 	Scope     string `json:"scope"`
 	Interests uint64 `json:"interests"`
+	Gender    string `json:"gender"` // self-declared; used for matching only, never stored or logged
+	Wants     string `json:"wants"`
 	Room      string `json:"room"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
@@ -372,6 +374,16 @@ func scopeOf(s string) match.Scope {
 	return match.ScopeAll
 }
 
+func genderOf(s string) match.Gender {
+	switch s {
+	case "man":
+		return match.Man
+	case "woman":
+		return match.Woman
+	}
+	return match.Unsaid
+}
+
 // join puts a user in the queue, or changes what they are waiting for.
 func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m in) {
 	// Read bans and blocks fresh, outside the lock.
@@ -425,7 +437,7 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	h.tickets++
 	u.ticket = h.tickets
 	u.seeker = match.Seeker{Pass: pass, Campus: p.CampusID, Scope: scopeOf(m.Scope),
-		Interests: m.Interests, Blocked: blocked, Ticket: u.ticket}
+		Interests: m.Interests, Gender: genderOf(m.Gender), Wants: genderOf(m.Wants), Blocked: blocked, Ticket: u.ticket}
 	if h.matcher.Join(u.seeker) != nil {
 		u.ticket = 0
 		c.send(out{T: "error", Code: "busy"})

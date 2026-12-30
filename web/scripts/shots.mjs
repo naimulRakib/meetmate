@@ -60,7 +60,7 @@ async function run(width, height, lang) {
       await shot(page, "verify-wrong-code");
     }
     await page.locator("#code").fill(code);
-    await page.locator(".choices").waitFor();
+    await page.locator("#interests").waitFor();
   }
 
   const a = await open();
@@ -69,8 +69,8 @@ async function run(width, height, lang) {
   await shot(a.page, "settings-before-verify");
   await a.press(w.back);
   await verify(a, mail(), true);
-  await a.page.locator(".choice").nth(2).click();
-  await a.page.locator(".choice").nth(10).click();
+  await a.page.locator("#interests .choice").nth(2).click();
+  await a.page.locator("#interests .choice").nth(10).click();
   const top = () => a.page.locator(".page-body").evaluate((el) => (el.scrollTop = 0));
   await top();
   await shot(a.page, "preferences");
@@ -141,6 +141,17 @@ async function run(width, height, lang) {
   await c.page.getByRole("radio").nth(0).check();
   await c.press(w.find);
   await shot(c.page, "waiting-ask", 10_800);
+  await c.press(w.cancel);
+  await c.page.evaluate(() => localStorage.setItem("prefs", '{"scope":"all","wants":"woman"}'));
+  await c.page.reload();
+  await c.press(w.start);
+  await shot(c.page, "waiting-ask-anyone", 10_800);
+  await c.press(w.cancel);
+  // Without a share menu the link is copied.
+  await c.page.evaluate(() => Object.defineProperty(navigator, "share", { value: undefined, configurable: true }));
+  await c.page.locator(".invite button").click();
+  await c.page.locator(".invite p").filter({ hasText: /\S/ }).waitFor();
+  await shot(c.page, "home-invited");
 
   // The online line needs 100 people, so only this one answer is faked.
   // In WebKit a service worker would hide the request from the test.
