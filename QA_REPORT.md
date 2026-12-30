@@ -14,7 +14,7 @@ Severity: **High** breaks a safety, privacy or delivery promise. **Medium** hurt
 | H2 | High | Two people who should match can wait for ever | fixed |
 | H3 | High | Messages written while offline are lost | fixed |
 | H4 | High | Text of deleted reports can still be read in the database file | fixed |
-| H5 | High | Deleting your data straight after abuse avoids the block, report and under-18 count | needs the owner's decision |
+| H5 | High | Deleting your data straight after abuse avoids the block, report and under-18 count | fixed, with the owner's approval |
 | H6 | High | Go 1.26.1 has known security holes that this code reaches | fixed |
 | M1 | Medium | A database error looks like being signed out | fixed |
 | M2 | Medium | An unknown error code crashes the Verify screen | fixed |
@@ -75,9 +75,8 @@ A pass whose 180 days are over stays in the database until its owner deletes it.
 
 ## After the fixes
 
-Each fix except L2 (one server setting, no test of its own) has a test that failed before it and passes now. Everything below was run again on the fixed version, which also has the
-new gender choice and invite button, with two exceptions: the load test (see LOADTEST.md), and the layout checks at 390 px and in Firefox
-and WebKit, which were last run on the fixed version before those two features.
+Each fix except L2 (one server setting, no test of its own) has a test that failed before it and passes now. The Go tests, browser tests, security and server checks, vulnerability fix and load test were run again on the fixed version, which also
+has the new gender choice and invite button. Layout was checked again at every size after those features were added.
 
 | Fix | Test |
 |---|---|
@@ -85,6 +84,7 @@ and WebKit, which were last run on the fixed version before those two features.
 | H2 | `TestNoStarvationForAll` in `internal/match`. A search costs more now: a full retry round of 10,000 people went from 4.2 to 13.6 ms (including the gender lists), once every 2 s |
 | H3, M2, M4, M7 | `web/scripts/e2e.mjs` |
 | H4 | `TestDeletedTextIsErasedFromDisk`, `TestUpdateErasesOldDeletions` in `internal/store` |
+| H5 | `TestDeletingDoesNotEscapeBlockOrReport`, `TestUnderageStatementSurvivesDeletion`, `TestDeletedKeyIsForgottenAfterTheGrace` in `internal/store`; `TestDeletingRightAfterAbuse` in `internal/web`. The key now stays 2 minutes after deletion, and an under-18 statement up to 1 year; the app and privacy policy say so |
 | H6 | `govulncheck`: no vulnerabilities found |
 | M1, M6 | `TestDatabaseErrorIsNotSignedOut`, `TestAdminThroughTunnelWithTrustProxy` in `internal/web` |
 | M3 | layout check at 320 px |
@@ -110,9 +110,14 @@ and WebKit, which were last run on the fixed version before those two features.
 
 ## Verdict
 
-**NOT READY for a pilot.** H5 is still open and is rated High. It needs the owner's decision, because the fix keeps something for
-longer after "Delete my data". Before real students use it, a person must also do [HUMAN_TEST.md](HUMAN_TEST.md), a lawyer must read
-the drafts ([LEGAL_TODO.md](LEGAL_TODO.md)), and someone must check the emergency numbers.
+**READY FOR PILOT**, as far as the software goes: no Critical or High problem is open. This means a small, supervised pilot, and
+only after people have done these three things:
+
+1. The 20-minute test on real phones, [HUMAN_TEST.md](HUMAN_TEST.md).
+2. A lawyer's review of the rules, privacy policy and terms, [LEGAL_TODO.md](LEGAL_TODO.md).
+3. Checking the emergency numbers in `config/emergency.json`, by calling them.
+
+Still open: M8 (Medium, waits for the owner) and L3 to L8 (Low).
 
 ## Not tested
 Real phones, real screen readers, a real mail server, real networks, a sleeping laptop, and attacks from many addresses at once.

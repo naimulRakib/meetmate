@@ -46,8 +46,15 @@ After the QA fixes, which changed the matcher and the database settings:
 | 12,000 | 5 min | 4.5 / 9.1 ms | 1 ms / 0.1 s | 416,008 | 0 | 959 MiB | met |
 | 5,000, then SIGTERM | 3 min | 1.0 / 4.3 ms | 1 ms / 0.24 s | 137,222 | **1** | 406 MiB | **failed**, see below |
 
-**Not measured yet:** the version with the gender lists, and SIGTERM after the tool was corrected. A run was started, but the laptop
-went to sleep in the middle, so its numbers were thrown away.
+The finished version, with the gender lists and the 2-minute deletion rule (still with nobody choosing a gender):
+
+| Users | Held | Delay 95% / 99% | Match median / 95% | Messages | Lost | Peak memory | Result |
+|---|---|---|---|---|---|---|---|
+| 5,000, then SIGTERM | 3 min | 1.6 / 4.7 ms | 1 ms / 0.24 s | 136,426 | 0 | 405 MiB | met |
+| 10,000, 3,000 dropped, 500 slow | 10 min | 4.8 / 8.7 ms | 1 ms / 0.15 s | 669,839 | 0 | 818 MiB | met |
+
+**Highest proven: 12,000 people** for 30 minutes before the fixes and 5 minutes after them. The finished version was measured up to
+10,000. An earlier try at this last run was thrown away because the laptop went to sleep.
 
 Nobody was in two rooms, and nothing was repeated or misrouted, in any stage.
 
