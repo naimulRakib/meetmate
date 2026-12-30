@@ -106,6 +106,16 @@ try {
   assert.equal(await b.bubbles("কেমন আছ?"), 1);
   ok("reconnects by itself; the unsent message arrives exactly once; history intact");
 
+  b.net.cut();
+  await b.see("সংযোগ কেটে গেছে");
+  const written = Array.from({ length: 12 }, (_, i) => `অফলাইন ${i + 1}।`);
+  for (const text of written) await b.say(text);
+  b.net.down = false;
+  await a.see(written.at(-1));
+  const arrived = (await a.page.locator(".msg.theirs .bubble").allTextContents()).filter((s) => s.startsWith("অফলাইন"));
+  assert.deepEqual(arrived, written);
+  ok("12 messages written offline all arrive, once and in order");
+
   await b.page.reload();
   await b.page.getByRole("textbox").waitFor();
   await b.see("কেমন আছ?");

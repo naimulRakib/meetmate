@@ -113,7 +113,6 @@ const bn = {
   restoring: "তোমার chat ফিরিয়ে আনছি…",
   stopping: "Server বন্ধ হবে। এই chat সর্বোচ্চ ৫ মিনিট চলবে।",
   reject_link: "Link আর phone number পাঠানো যায় না। ওটা বাদ দিয়ে আবার পাঠাও।",
-  reject_rate: "একটু ধীরে। কয়েক সেকেন্ড পরে আবার পাঠাও।",
   reject_long: "Message অনেক বড়। ১,০০০ অক্ষরের মধ্যে রাখো।",
 
   replacedTitle: "অন্য tab-এ খুলেছ",
@@ -311,7 +310,6 @@ const en: Record<Key, string> = {
   restoring: "Bringing your chat back…",
   stopping: "The server is stopping. This chat can go on for up to 5 minutes.",
   reject_link: "Links and phone numbers can’t be sent. Remove it and send again.",
-  reject_rate: "A bit slower. Send again in a few seconds.",
   reject_long: "That message is too long. Keep it under 1,000 characters.",
 
   replacedTitle: "Open in another tab",

@@ -31,6 +31,9 @@ const initial: ChatState = {
 };
 
 const REPORTABLE_MS = 120_000; // as long as the server keeps an ended chat
+// A little under what the server allows (8 at once, then 1 a second).
+const BURST = 6;
+const REFILL_MS = 1_100;
 const MEET_MS = 500; // cards touch and open; the chat then fades in (styles.css)
 
 export class Session {
@@ -46,6 +49,9 @@ export class Session {
   private lastHeard = 0;
   private lastTyping = 0;
   private refusals = 0;
+  private flying = new Set<string>(); // sent on this connection, no answer yet
+  private tokens = BURST;
+  private filled = 0; // when tokens was last brought up to date
   private timers: Record<string, number> = {};
 
   constructor() {
@@ -97,7 +103,22 @@ export class Session {
   send(text: string) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     this.set({ messages: [...this.state.messages, { id, mine: true, text, state: "sending" }], rejected: null });
-    this.transmit({ t: "msg", room: this.state.room, id, text });
+    this.flush();
+  }
+
+  /** Send what is waiting, in order and no faster than the server takes it. */
+  private flush() {
+    if (!this.ready || this.state.phase !== "chat") return;
+    const now = Date.now();
+    this.tokens = Math.min(BURST, this.tokens + (now - this.filled) / REFILL_MS);
+    this.filled = now;
+    for (const m of this.state.messages) {
+      if (m.state !== "sending" || this.flying.has(m.id)) continue;
+      if (this.tokens < 1) return this.later("flush", REFILL_MS, () => this.flush());
+      this.tokens--;
+      this.flying.add(m.id);
+      this.transmit({ t: "msg", room: this.state.room, id: m.id, text: m.text });
+    }
   }
 
   typingNow() {
@@ -219,6 +240,9 @@ export class Session {
       case "ready":
         this.ready = true;
         this.attempts = 0;
+        this.flying.clear();
+        this.tokens = BURST; // the server counts afresh for each connection
+        this.filled = Date.now();
         this.set({ offline: false, restoring: false, stopping: false, closingAt: 0 });
         this.onReady(f);
         break;
@@ -230,9 +254,16 @@ export class Session {
         if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text, hidden: f.hidden }], typing: false });
         break;
       case "ack":
+        this.flying.delete(f.id);
         this.set({ messages: this.state.messages.map((m) => (m.mine && m.id === f.id ? { ...m, state: "sent" } : m)) });
         break;
       case "reject": {
+        this.flying.delete(f.id);
+        if (f.reason === "rate") { // still ours to send, a little later
+          this.tokens = 0;
+          this.later("flush", REFILL_MS, () => this.flush());
+          break;
+        }
         const m = this.state.messages.find((m) => m.mine && m.id === f.id);
         if (!m || f.reason === "noroom") break;
         this.set({
@@ -295,7 +326,7 @@ export class Session {
         messages: [...history, ...unsent],
       });
       // Same ids again, so the server never shows one twice.
-      for (const m of unsent) this.transmit({ t: "msg", room: f.room, id: m.id, text: m.text });
+      this.flush();
       return;
     }
     if (f.state === "chat") this.transmit({ t: "next", room: f.room });

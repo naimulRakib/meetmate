@@ -118,7 +118,7 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
           </div>
         ) : (
           <>
-            {(reason === "link" || reason === "phone" || reason === "rate" || reason === "long" || reason === "severe") && (
+            {(reason === "link" || reason === "phone" || reason === "long" || reason === "severe") && (
               <p class="error" role="alert">{t(`reject_${reason === "phone" ? "link" : reason}`)}</p>
             )}
             <form class="composer" onSubmit={submit}>
