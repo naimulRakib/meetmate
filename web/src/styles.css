@@ -72,9 +72,12 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
   transition: background-color var(--fast);
 }
 .btn-primary { background: var(--green); color: var(--surface); }
-.btn-primary:hover { background: color-mix(in srgb, var(--green), var(--ink) 18%); }
 .btn-secondary { background: var(--surface); border: 1px solid var(--control-line); }
-.btn-secondary:hover { background: var(--line); }
+/* Hover only where there is a pointer: on touch screens it sticks after a tap. */
+@media (hover: hover) {
+  .btn-primary:hover { background: color-mix(in srgb, var(--green), var(--ink) 18%); }
+  .btn-secondary:hover { background: var(--line); }
+}
 .btn-text { padding: 0 12px; border-radius: var(--radius); font-weight: 500; color: var(--green); }
 .btn-icon { display: grid; place-items: center; border-radius: var(--radius); }
 
@@ -121,6 +124,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
 }
 .card-stamp::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--ink); border-radius: 50%; }
 .card-stamp .icon { width: 18px; height: 18px; stroke-width: 2.5; }
+.card-stamp-big { font-size: var(--title); }
 /* On a small card the stamp hangs from the top of the photo box, clear of the wordmark. */
 @container (max-height: 220px) { .card-stamp { top: -2px; bottom: auto; } }
 .card-field { display: flex; flex-direction: column; flex: none; }
@@ -192,6 +196,45 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
 .error { color: var(--red); margin: 0 4px 8px; }
 .undo, .ended { display: flex; flex-direction: column; gap: 8px; padding: 4px 4px 2px; }
 .ended .btn-text { align-self: flex-start; padding-left: 0; }
+
+/* Verify, Preferences, Settings and notices share one column: content scrolls,
+   the main action stays at the bottom. */
+.page { max-width: 560px; margin: 0 auto; padding: 0 var(--gutter); animation: fade 180ms ease-out; }
+.topbar-back { margin-left: -12px; min-height: 64px; }
+.page-form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; margin: 0 -4px; padding: 4px 4px 16px; }
+.page-body > * { flex: none; }
+.page > .actions, .page-form > .actions { flex: none; padding: 12px 0 max(16px, env(safe-area-inset-bottom)); }
+.notice .page-body { justify-content: center; }
+h1[tabindex="-1"]:focus { outline: none; }
+.meta { font-size: var(--meta); }
+.field { width: 100%; height: 56px; padding: 0 14px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius); }
+.field[aria-invalid="true"] { border-color: var(--red); outline-color: var(--red); }
+/* The line shows that the content above scrolls under the button. */
+.page.scrolls > .actions { border-top: 1px solid var(--line); }
+.code { font-size: var(--display); font-weight: 650; letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+.check { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; cursor: pointer; }
+.check input { flex: none; width: 24px; height: 24px; margin-top: 2px; accent-color: var(--green); }
+.group { border: 0; border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; margin-top: 4px; }
+.group legend { float: left; width: 100%; font-weight: 650; margin-bottom: 4px; }
+.group legend + * { clear: both; }
+.group h2 { font-size: var(--body); margin-bottom: 4px; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 52px; cursor: pointer; }
+.row + .row { border-top: 1px solid var(--line); }
+.row input { width: 22px; height: 22px; accent-color: var(--green); }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.choice { padding: 0 16px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius); transition: background-color var(--fast); }
+.choice[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: var(--surface); }
+.start { align-self: flex-start; padding-left: 0; text-align: left; }
+.danger { color: var(--red); }
+.btn-primary.destroy { background: var(--red); }
+button:disabled { opacity: 0.6; cursor: default; }
+.page .footer { margin-top: 12px; padding-bottom: 0; }
+.confirm { width: min(400px, calc(100% - 32px)); margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
+.confirm[open] { display: flex; flex-direction: column; gap: 12px; }
+.confirm::backdrop { background: rgb(20 35 31 / 0.5); }
+.banner { flex: none; padding: 6px var(--gutter); border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--meta); }
+.banner:empty { padding: 0; border: 0; }
 
 /* Wide screens: two columns on Home, ruled column for Chat. */
 @media (min-width: 880px) {

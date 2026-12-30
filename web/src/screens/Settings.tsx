@@ -1,0 +1,59 @@
+import { useRef, useState } from "preact/hooks";
+import { deleteData } from "../api";
+import type { Key, Lang, T } from "../i18n";
+import { PrefsFields, TopBar } from "../parts";
+import type { Prefs } from "../prefs";
+
+export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, onDeleted }: {
+  t: T; lang: Lang; verified: boolean; prefs: Prefs; onPrefs: (p: Prefs) => void;
+  onLang: (l: Lang) => void; onBack: () => void; onDeleted: (banned: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Key | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const r = await deleteData();
+    setBusy(false);
+    dialog.current?.close();
+    // "unauthorized" means there is already nothing of ours behind this cookie.
+    if (r.ok || r.error === "unauthorized") onDeleted(!!r.body.bannedUntil);
+    else setError(r.error === "network" ? "err_network" : "err_server");
+  }
+
+  return (
+    <main class="screen page scrolls">
+      <TopBar t={t} onBack={onBack} />
+      <div class="page-body">
+        <h1 tabIndex={-1}>{t("settings")}</h1>
+        <fieldset class="group">
+          <legend>{t("language")}</legend>
+          {([["bn", "বাংলা"], ["en", "English"]] as [Lang, string][]).map(([l, name]) => (
+            <label class="row" key={l} lang={l}>
+              <input type="radio" name="lang" checked={lang === l} onChange={() => onLang(l)} />
+              {name}
+            </label>
+          ))}
+        </fieldset>
+        <PrefsFields t={t} lang={lang} prefs={prefs} onChange={onPrefs} />
+        <section class="group">
+          <h2>{t("dataTitle")}</h2>
+          <p class="quiet">{verified ? t("dataStored") : t("dataNone")}</p>
+          {verified && <button class="btn-text danger start" onClick={() => dialog.current?.showModal()}>{t("deleteData")}</button>}
+          {error && <p class="error" role="alert">{t(error)}</p>}
+        </section>
+        <p class="footer">{t("notOfficial")}</p>
+      </div>
+      <div class="actions"><button class="btn-primary" onClick={onBack}>{t("done")}</button></div>
+
+      <dialog ref={dialog} class="confirm" aria-labelledby="del-title">
+        <h2 id="del-title">{t("deleteAsk")}</h2>
+        <p>{t("deleteWarn")}</p>
+        <button class="btn-secondary" autofocus onClick={() => dialog.current?.close()}>{t("deleteNo")}</button>
+        <button class="btn-primary destroy" onClick={remove} disabled={busy}>{busy ? t("wait") : t("deleteYes")}</button>
+      </dialog>
+    </main>
+  );
+}

@@ -1,0 +1,276 @@
+// The live connection and the state of the current search or chat.
+import { me } from "./api";
+import type { Prefs } from "./prefs";
+
+export type Message = { id: string; mine: boolean; text: string; state?: "sending" | "sent" };
+export type Phase = "off" | "waiting" | "matched" | "chat" | "ended";
+export type Problem = null | "replaced" | "banned" | "stopped" | "signedOut";
+
+export type ChatState = {
+  phase: Phase;
+  search: number; // grows with each new search, to restart the waiting screen
+  room: string;
+  icebreaker: number;
+  messages: Message[];
+  peerAway: boolean;
+  typing: boolean;
+  offline: boolean;
+  restoring: boolean;
+  stopping: boolean;
+  problem: Problem;
+  bannedUntil: number;
+  rejected: null | { reason: string; text: string; n: number };
+};
+
+const initial: ChatState = {
+  phase: "off", search: 0, room: "", icebreaker: 0, messages: [], peerAway: false, typing: false,
+  offline: false, restoring: false, stopping: false, problem: null, bannedUntil: 0, rejected: null,
+};
+
+const MEET_MS = 500; // cards touch and open; the chat then fades in (styles.css)
+
+export class Session {
+  state: ChatState = initial;
+  onChange: (s: ChatState) => void = () => {};
+
+  private ws: WebSocket | null = null;
+  private ready = false;
+  private wanted = false; // should a socket be open?
+  private prefs: Prefs = { scope: "all", interests: 0 };
+  private leftRoom = "";
+  private attempts = 0;
+  private lastHeard = 0;
+  private lastTyping = 0;
+  private timers: Record<string, number> = {};
+
+  constructor() {
+    window.addEventListener("online", () => this.wake());
+    window.addEventListener("offline", () => this.drop());
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.wake());
+    setInterval(() => {
+      // The server speaks at least every 25 s.
+      if (this.ready && Date.now() - this.lastHeard > 60_000) this.drop();
+    }, 5_000);
+  }
+
+  private set(patch: Partial<ChatState>) {
+    this.state = { ...this.state, ...patch };
+    this.onChange(this.state);
+  }
+
+  private later(name: string, ms: number, fn: () => void) {
+    clearTimeout(this.timers[name]);
+    this.timers[name] = window.setTimeout(fn, ms);
+  }
+
+  search(prefs: Prefs) {
+    this.prefs = prefs;
+    this.wanted = true;
+    clearTimeout(this.timers.meet);
+    this.set({
+      phase: "waiting", search: this.state.search + 1, room: "", messages: [], peerAway: false,
+      typing: false, problem: null, restoring: false, rejected: null,
+    });
+    if (this.ready) this.join();
+    else this.open();
+  }
+
+  /** Change the scope of the search in progress. */
+  widen() {
+    this.prefs = { ...this.prefs, scope: "all" };
+    if (this.ready) this.join();
+  }
+
+  /** Return to a chat the server is still holding, for example after a reload. */
+  resume(prefs: Prefs) {
+    this.prefs = prefs;
+    this.wanted = true;
+    this.set({ ...initial, phase: "chat", restoring: true });
+    this.open();
+  }
+
+  send(text: string) {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    this.set({ messages: [...this.state.messages, { id, mine: true, text, state: "sending" }], rejected: null });
+    this.transmit({ t: "msg", room: this.state.room, id, text });
+  }
+
+  typingNow() {
+    if (Date.now() - this.lastTyping < 3_000) return;
+    this.lastTyping = Date.now();
+    this.transmit({ t: "typing", room: this.state.room });
+  }
+
+  /** End this chat and look for someone new. */
+  next() {
+    this.leaveRoom();
+    this.search(this.prefs);
+  }
+
+  /** Cancel, or go Home: leave whatever we are in and close. */
+  stop() {
+    this.leaveRoom();
+    this.transmit({ t: "cancel" });
+    this.wanted = false;
+    this.close();
+    this.set({ ...initial, search: this.state.search });
+  }
+
+  private leaveRoom() {
+    if (!this.state.room) return;
+    // If we are offline now, this is sent after reconnecting.
+    this.leftRoom = this.state.room;
+    this.transmit({ t: "next", room: this.state.room });
+  }
+
+  private transmit(frame: object) {
+    if (this.ready) this.ws!.send(JSON.stringify(frame));
+  }
+
+  private join() {
+    this.transmit({ t: "join", scope: this.prefs.scope, interests: this.prefs.interests });
+  }
+
+  private open() {
+    if (this.ws) return;
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    this.ws = ws;
+    this.later("connect", 10_000, () => !this.ready && this.drop());
+    ws.onmessage = (e) => {
+      this.lastHeard = Date.now();
+      this.receive(JSON.parse(e.data));
+    };
+    ws.onclose = () => this.lost();
+  }
+
+  private close() {
+    clearTimeout(this.timers.retry);
+    clearTimeout(this.timers.connect);
+    if (this.ws) {
+      this.ws.onclose = this.ws.onmessage = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.ready = false;
+  }
+
+  /** Give up on this socket without waiting for the browser to notice. */
+  private drop() {
+    if (!this.ws) return;
+    this.close();
+    this.lost();
+  }
+
+  private wake() {
+    if (this.wanted && !this.ws) {
+      clearTimeout(this.timers.retry);
+      this.open();
+    }
+  }
+
+  private async lost() {
+    const wasReady = this.ready;
+    this.ws = null;
+    this.ready = false;
+    if (!this.wanted) return;
+    this.set({ offline: true, typing: false });
+    if (!wasReady) {
+      // The handshake failed: maybe the session is gone.
+      const who = await me();
+      if (who && !who.verified) return this.fail("signedOut");
+      if (!this.wanted || this.ws) return;
+    }
+    const delay = Math.min(8_000, 500 * 2 ** this.attempts++);
+    this.later("retry", delay, () => this.open());
+  }
+
+  private fail(problem: Problem, bannedUntil = 0) {
+    this.wanted = false;
+    this.close();
+    this.set({ problem, bannedUntil, offline: false, restoring: false });
+  }
+
+  private receive(f: any) {
+    const mine = f.room === this.state.room;
+    switch (f.t) {
+      case "ready":
+        this.ready = true;
+        this.attempts = 0;
+        this.set({ offline: false, restoring: false, stopping: false });
+        this.onReady(f);
+        break;
+      case "matched":
+        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, messages: [], peerAway: false });
+        this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
+        break;
+      case "msg":
+        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text }], typing: false });
+        break;
+      case "ack":
+        this.set({ messages: this.state.messages.map((m) => (m.mine && m.id === f.id ? { ...m, state: "sent" } : m)) });
+        break;
+      case "reject": {
+        const m = this.state.messages.find((m) => m.mine && m.id === f.id);
+        if (!m || f.reason === "noroom") break;
+        this.set({
+          messages: this.state.messages.filter((x) => x !== m),
+          rejected: { reason: f.reason, text: m.text, n: (this.state.rejected?.n ?? 0) + 1 },
+        });
+        break;
+      }
+      case "typing":
+        if (!mine) break;
+        this.set({ typing: true });
+        this.later("typing", 4_000, () => this.set({ typing: false }));
+        break;
+      case "peer":
+        this.set({ peerAway: f.state === "away", typing: false });
+        break;
+      case "ended":
+        if (mine) this.end();
+        break;
+      case "shutdown":
+        if (this.state.phase === "waiting") this.fail("stopped");
+        else this.set({ stopping: true });
+        break;
+      case "replaced":
+        this.fail("replaced");
+        break;
+      case "error":
+        if (f.code === "banned") this.fail("banned", f.until);
+        else if (f.code === "shutting_down") this.fail("stopped");
+        else if (f.code === "unauthorized") this.fail("signedOut");
+        else this.later("join", 1_000, () => this.state.phase === "waiting" && this.join());
+        break;
+    }
+  }
+
+  private onReady(f: any) {
+    const { phase } = this.state;
+    if (f.state === "chat" && f.room !== this.leftRoom) {
+      const history: Message[] = (f.history ?? []).map((m: any) => ({
+        id: m.id, mine: m.mine, text: m.text, state: m.mine ? "sent" : undefined,
+      }));
+      const unsent = this.state.room === f.room
+        ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))
+        : [];
+      this.set({
+        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway,
+        messages: [...history, ...unsent],
+      });
+      // Same ids again, so the server never shows one twice.
+      for (const m of unsent) this.transmit({ t: "msg", room: f.room, id: m.id, text: m.text });
+      return;
+    }
+    if (f.state === "chat") this.transmit({ t: "next", room: f.room });
+    if (phase === "waiting") this.join();
+    else if (phase === "chat" || phase === "matched") this.end();
+  }
+
+  private end() {
+    this.set({
+      phase: "ended", typing: false, peerAway: false, restoring: false,
+      messages: this.state.messages.filter((m) => m.state !== "sending"),
+    });
+  }
+}

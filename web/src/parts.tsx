@@ -1,0 +1,60 @@
+import type { ComponentChildren } from "preact";
+import { interests, type Lang, type T } from "./i18n";
+import { BackIcon } from "./icons";
+import type { Prefs, Scope } from "./prefs";
+
+export function TopBar({ t, onBack, children }: { t: T; onBack: () => void; children?: ComponentChildren }) {
+  return (
+    <header class="topbar topbar-back">
+      <button class="btn-icon" onClick={onBack} aria-label={t("back")}><BackIcon /></button>
+      {children}
+    </header>
+  );
+}
+
+export function PrefsFields({ t, lang, prefs, onChange }: {
+  t: T; lang: Lang; prefs: Prefs; onChange: (p: Prefs) => void;
+}) {
+  return (
+    <>
+      <fieldset class="group">
+        <legend>{t("scope")}</legend>
+        {(["own", "all", "other"] as Scope[]).map((s) => (
+          <label class="row" key={s}>
+            <input type="radio" name="scope" checked={prefs.scope === s} onChange={() => onChange({ ...prefs, scope: s })} />
+            {t(`scope_${s}`)}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset class="group">
+        <legend>{t("interests")}</legend>
+        <div class="choices">
+          {interests[lang].map((name, bit) => {
+            const on = (prefs.interests & (1 << bit)) !== 0;
+            return (
+              <button type="button" class="choice" key={bit} aria-pressed={on}
+                onClick={() => onChange({ ...prefs, interests: prefs.interests ^ (1 << bit) })}>
+                {name}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+    </>
+  );
+}
+
+/** A full-screen state that says what happened and offers the one way on. */
+export function Notice({ title, hint, action, onAction }: {
+  title: string; hint: string; action: string; onAction: () => void;
+}) {
+  return (
+    <main class="screen page notice">
+      <div class="page-body" role="alert">
+        <h1 tabIndex={-1}>{title}</h1>
+        <p class="quiet">{hint}</p>
+      </div>
+      <div class="actions"><button class="btn-primary" onClick={onAction}>{action}</button></div>
+    </main>
+  );
+}

@@ -45,8 +45,11 @@ phone keyboard, page never jumps. No blank or frozen state: every wait, error an
 happening and what to do next, in plain Bangla. Bangla by default, English toggle. Short, warm, no blame.
 
 ## Screens and copy
-- **Home:** blank card, motto, one button "Chat শুরু করুন", one line "ভার্সিটির mail দিয়ে একবার যাচাই। তারপর শুধু আড্ডা।"
+- Bangla UI says তুমি everywhere, never আপনি.
+- **Home:** blank card, motto, one button "Chat শুরু করো", one line "ভার্সিটির mail দিয়ে একবার যাচাই। তারপর শুধু আড্ডা।"
   Online count only when >= 100.
+  Never say "Verified" or "যাচাই" on Home: the visitor may not be verified yet.
+  Card campus line: "ক্যাম্পাস: আছে" / "Campus: Real". English motto: "No names. Real campus."
 - **Verify** (first time): "তোমার ভার্সিটির mail" then "Code পাঠাও". Unticked checkbox "আমার বয়স ১৮+। Student যাচাইয়ের
   জন্য আমার mail ব্যবহারে সম্মতি দিচ্ছি।" Six-digit code: numeric keypad, paste works, submits when complete.
   Hint "Mail পাওনি? Spam folder দেখো।" Personal-mail error "এটা ভার্সিটির mail না। .ac.bd বা .edu.bd দিয়ে শেষ হয় এমন mail দাও।"
@@ -129,4 +132,17 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - The card is portrait, so two fit side by side on a 360 px screen.
 - Preferences are reached from Settings, so Home keeps its one button.
 - Screenshots go to `screenshots/` (git-ignored); `npm run shots` in `web/` makes them.
-- Design-step demo states are picked by URL: `?screen=home|waiting|chat&lang=bn|en` (see `web/src/app.tsx`).
+- One command: `go run ./tools/start`. It writes `.env` (with a fresh key) on first run.
+- Settings not in the spec: `LISTEN_ADDR`, `DB_PATH`, `WEB_DIR`, `TRUST_PROXY`.
+- Outside dev mode `APP_ORIGIN` must be https.
+- Home card stamp says "১৮+"; on Waiting it says "যাচাই".
+- Default campus choice is "all". Widening from the Waiting screen lasts for that search only.
+- A pass lasts 180 days, like its session.
+- The newest tab wins; the older one offers to take over again.
+- A recent-partner list lives in RAM, so it resets when the server restarts.
+- Dev mode prints the code with the campus domain, never the address.
+- IP limits: 600 code requests and 3,000 code checks per address per hour.
+- "Online" counts people connected for searching or chatting, not visitors on Home.
+- Links are matched by scheme, `www.` or a common ending; phone numbers by a Bangladeshi mobile
+  pattern, 11+ digits, or `+` and 8+ digits.
+- Screens are plain state, so the browser's back button leaves the app.

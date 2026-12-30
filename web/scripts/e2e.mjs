@@ -1,0 +1,152 @@
+// Two real browsers against the real server. Run: npm run build && npm run e2e
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { startServer } from "./harness.mjs";
+
+const server = await startServer(8191);
+const browser = await chromium.launch({ channel: "chrome" });
+const errors = [];
+let steps = 0;
+const ok = (s) => console.log(`ok ${++steps} - ${s}`);
+
+/** A phone-sized user whose WebSocket we can cut. */
+async function user(name) {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
+  const net = { down: false, cut: null };
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    if (net.down) return ws.close();
+    const real = ws.connectToServer();
+    net.cut = () => { net.down = true; real.close(); ws.close(); };
+  });
+  await page.goto(server.url);
+  const see = (text) => page.getByText(text, { exact: false }).first().waitFor({ timeout: 15_000 });
+  const press = (label) => page.getByRole("button", { name: label, exact: true }).click();
+  const say = async (text) => { await page.getByRole("textbox").fill(text); await page.getByRole("textbox").press("Enter"); };
+  const bubbles = (text) => page.locator(".bubble", { hasText: text }).count();
+  return { page, context, net, see, press, say, bubbles };
+}
+
+async function verify(u, email) {
+  await u.press("Chat শুরু করো");
+  await u.see("তোমার ভার্সিটির mail");
+  await u.page.locator("#email").fill(email);
+  await u.page.getByRole("checkbox").check();
+  await u.press("Code পাঠাও");
+  await u.see("৬ সংখ্যার code লেখো");
+  await u.page.locator("#code").fill(await server.code()); // as a paste does
+  await u.see("কার সাথে কথা বলতে চাও?");
+}
+
+try {
+  const a = await user("A");
+  await a.press("Chat শুরু করো");
+  assert.equal(await a.page.getByRole("checkbox").isChecked(), false);
+  await a.page.locator("#email").fill("someone@gmail.com");
+  await a.page.getByRole("checkbox").check();
+  await a.press("Code পাঠাও");
+  await a.see("এটা ভার্সিটির mail না।");
+  await a.press("পেছনে যাও");
+  ok("consent starts unticked; a personal mail is refused in plain Bangla");
+
+  await verify(a, "alice@ugrad.cse.buet.ac.bd");
+  const b = await user("B");
+  await verify(b, "bob@du.ac.bd");
+  ok("two users verify with codes from the terminal");
+
+  const cookie = (await a.context.cookies())[0];
+  assert.ok(cookie.httpOnly && cookie.sameSite === "Lax" && cookie.expires - Date.now() / 1000 > 179 * 86400);
+  ok("session cookie is HttpOnly, SameSite=Lax, 180 days");
+
+  await a.press("খোঁজা শুরু করো");
+  await a.see("একজনকে খুঁজছি");
+  await b.press("খোঁজা শুরু করো");
+  await a.page.getByRole("textbox").waitFor();
+  await b.page.getByRole("textbox").waitFor();
+  const q = (u) => u.page.locator(".icebreaker-q").textContent();
+  assert.equal(await q(a), await q(b));
+  assert.equal(await a.page.locator(".chat-head").innerText(), "Verified Campus");
+  ok("matched; same icebreaker; header shows only Verified Campus");
+
+  await a.say("হ্যালো! <img src=x onerror=alert(1)>");
+  await b.see("হ্যালো! <img src=x onerror=alert(1)>");
+  assert.equal(await b.page.locator(".bubble img").count(), 0);
+  await a.see("পাঠানো হয়েছে");
+  await b.say("কেমন আছ?");
+  await a.see("কেমন আছ?");
+  ok("messages go both ways, are acked, and render as text");
+
+  await a.page.waitForTimeout(3100); // a typing signal goes out at most every 3 s
+  await a.page.getByRole("textbox").pressSequentially("ল");
+  await b.see("অপরজন লিখছে…");
+  await a.say("আমার number ০১৭১২৩৪৫৬৭৮");
+  await a.see("Link আর phone number পাঠানো যায় না।");
+  assert.equal(await a.page.getByRole("textbox").inputValue(), "আমার number ০১৭১২৩৪৫৬৭৮");
+  assert.equal(await b.bubbles("number"), 0);
+  await a.page.getByRole("textbox").fill("");
+  ok("typing shows; a Bangla-digit phone number is refused and handed back");
+
+  b.net.cut();
+  await a.see("অপরজনের সংযোগ কেটে গেছে।");
+  await b.see("সংযোগ কেটে গেছে");
+  await b.say("সংযোগ ছাড়া লেখা");
+  await b.see("পাঠানো হচ্ছে");
+  ok("dropped connection: both sides are told; the message shows at once as sending");
+
+  b.net.down = false;
+  await a.see("সংযোগ ছাড়া লেখা");
+  await b.see("পাঠানো হয়েছে");
+  await b.page.locator(".banner", { hasText: /^$/ }).waitFor({ state: "attached" });
+  assert.equal(await a.bubbles("সংযোগ ছাড়া লেখা"), 1);
+  assert.equal(await b.bubbles("সংযোগ ছাড়া লেখা"), 1);
+  assert.equal(await b.bubbles("কেমন আছ?"), 1);
+  ok("reconnects by itself; the unsent message arrives exactly once; history intact");
+
+  await b.page.reload();
+  await b.page.getByRole("textbox").waitFor();
+  await b.see("কেমন আছ?");
+  ok("a reload returns to the same chat from server memory");
+
+  const stored = await a.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  assert.ok(!stored.includes("হ্যালো") && !stored.includes("কেমন"));
+  ok("no chat text in localStorage or sessionStorage");
+
+  await a.page.getByRole("button", { name: /^Next/ }).click();
+  await a.press("ফিরে যাও");
+  await a.page.getByRole("textbox").waitFor();
+  assert.equal(await b.page.getByText("অপরজন চলে গেছে").count(), 0);
+  ok("Next can be undone and the other person sees nothing");
+
+  await a.page.getByRole("button", { name: /^Next/ }).click();
+  await a.see("একজনকে খুঁজছি");
+  await b.see("অপরজন চলে গেছে");
+  await b.press("নতুন কাউকে খুঁজি");
+  await b.see("একজনকে খুঁজছি");
+  await a.page.waitForTimeout(2500);
+  assert.equal(await a.page.getByRole("textbox").count(), 0);
+  ok("after Next both are searching, and are not matched with each other again");
+
+  await a.press("বাতিল করো");
+  await a.press("Chat শুরু করো");
+  await a.see("একজনকে খুঁজছি");
+  ok("a returning user reaches matching in one tap");
+
+  await a.press("বাতিল করো");
+  await a.press("Settings");
+  await a.press("আমার data মুছে ফেলো");
+  await a.press("হ্যাঁ, মুছে ফেলো");
+  await a.see("তোমার data মুছে ফেলা হয়েছে।");
+  assert.equal((await a.context.cookies()).length, 0);
+  await a.press("Chat শুরু করো");
+  await a.see("তোমার ভার্সিটির mail");
+  ok("deleting my data signs out and asks for verification again");
+
+  assert.ok(!/alice|bob|হ্যালো/.test(server.log()), "server printed an address or a message");
+  ok("server output has no address and no message text");
+  assert.deepEqual(errors, []);
+  ok("no page errors");
+} finally {
+  await browser.close();
+  await server.stop();
+}

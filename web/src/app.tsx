@@ -1,15 +1,17 @@
-import { useEffect, useState } from "preact/hooks";
-import { Chat, type ChatDemo } from "./screens/Chat";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { me, type Me } from "./api";
+import { num, translator, type Lang } from "./i18n";
+import { Notice } from "./parts";
+import { loadPrefs, savePrefs, type Prefs } from "./prefs";
+import { Chat } from "./screens/Chat";
 import { Home } from "./screens/Home";
+import { Preferences } from "./screens/Preferences";
+import { Settings } from "./screens/Settings";
+import { Verify } from "./screens/Verify";
 import { Waiting } from "./screens/Waiting";
-import { translator, type Lang } from "./i18n";
+import { Session } from "./session";
 
-type Screen = "home" | "waiting" | "chat";
-
-// Design step: URL parameters pick a fake state for review and screenshots.
-//   ?screen=home|waiting|chat  &lang=bn|en  &online=132
-//   &elapsed=12 (waiting)  &matched=1 (cards touching)  &demo=new|typing|ending|left|blocked (chat)
-const params = new URLSearchParams(location.search);
+type Screen = "home" | "verify" | "prefs" | "settings" | "talk";
 
 /** Keep the app inside the visible area, so the input stays above the phone keyboard. */
 function useVisibleViewport() {
@@ -32,50 +34,118 @@ function useVisibleViewport() {
 }
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(
-    () => ((params.get("lang") ?? localStorage.getItem("lang")) === "en" ? "en" : "bn"),
-  );
-  const [screen, setScreen] = useState<Screen>((params.get("screen") as Screen) || "home");
-  const [matched, setMatched] = useState(params.has("matched"));
+  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("lang") === "en" ? "en" : "bn"));
+  const [screen, setScreen] = useState<Screen>("home");
+  const [who, setWho] = useState<Me | null>(null);
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<"" | "deleted" | "deletedBanned">("");
+  const [offline, setOffline] = useState(false);
+  const session = useRef<Session>(null as unknown as Session);
+  session.current ??= new Session();
+  const [chat, setChat] = useState(session.current.state);
   const t = translator(lang);
   useVisibleViewport();
+
+  useEffect(() => {
+    session.current.onChange = setChat;
+    me().then((m) => {
+      setWho(m);
+      if (m?.inChat) {
+        setScreen("talk");
+        session.current.resume(loadPrefs());
+      }
+    });
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
-  // Fake matching: found after 4 s, then the cards meet and open (timings in styles.css).
-  const held = params.has("elapsed") || params.has("matched");
+  // Tell screen reader and keyboard users where they are now.
+  const view = screen === "talk" ? (chat.problem ?? (chat.phase === "waiting" || chat.phase === "matched" ? "waiting" : "chat")) : screen;
   useEffect(() => {
-    if (screen !== "waiting" || held) return;
-    const id = matched
-      ? setTimeout(() => setScreen("chat"), 500)
-      : setTimeout(() => setMatched(true), 4000);
-    return () => clearTimeout(id);
-  }, [screen, matched]);
+    document.querySelector<HTMLElement>("h1[tabindex]")?.focus({ preventScroll: true });
+  }, [view]);
 
-  function go(next: Screen) {
-    setMatched(false);
-    setScreen(next);
-  }
-
-  function toggleLang() {
-    const next: Lang = lang === "bn" ? "en" : "bn";
+  function changeLang(next: Lang) {
     localStorage.setItem("lang", next);
     setLang(next);
   }
+  function changePrefs(p: Prefs) {
+    savePrefs(p);
+    setPrefs(p);
+  }
+  function search() {
+    setScreen("talk");
+    session.current.search(loadPrefs());
+  }
+  function goHome() {
+    session.current.stop();
+    setScreen("home");
+    me().then(setWho);
+  }
+  async function start() {
+    setNotice("");
+    setOffline(false);
+    setBusy(true);
+    const m = await me();
+    setBusy(false);
+    setWho(m);
+    if (!m) setOffline(true);
+    else if (m.verified) search(); // one tap for returning users
+    else setScreen("verify");
+  }
 
-  if (screen === "waiting") {
+  if (screen === "verify") {
+    return <Verify t={t} onBack={goHome} onDone={() => { setWho({ verified: true }); setScreen("prefs"); }} />;
+  }
+  if (screen === "prefs") {
+    return <Preferences t={t} lang={lang} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={search} />;
+  }
+  if (screen === "settings") {
     return (
-      <Waiting t={t} startAt={Number(params.get("elapsed") ?? 0)} matched={matched}
-        onCancel={() => go("home")} onWiden={() => setMatched(true)} />
+      <Settings t={t} lang={lang} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
+        onLang={changeLang} onBack={goHome}
+        onDeleted={(banned) => {
+          setNotice(banned ? "deletedBanned" : "deleted");
+          setWho({ verified: false });
+          setScreen("home");
+        }} />
     );
   }
-  if (screen === "chat") {
+  if (screen === "talk" && chat.problem === "replaced") {
+    return <Notice title={t("replacedTitle")} hint={t("replacedHint")} action={t("useHere")}
+      onAction={async () => ((await me())?.inChat ? session.current.resume(loadPrefs()) : search())} />;
+  }
+  if (screen === "talk" && chat.problem === "banned") {
+    const date = new Date(chat.bannedUntil * 1000).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB",
+      { day: "numeric", month: "long", year: "numeric" });
+    return <Notice title={t("bannedTitle")} hint={t("bannedHint", { date: num(lang, date) })} action={t("home")} onAction={goHome} />;
+  }
+  if (screen === "talk" && chat.problem === "stopped") {
+    return <Notice title={t("stoppedTitle")} hint={t("stoppedHint")} action={t("home")} onAction={goHome} />;
+  }
+  if (screen === "talk" && chat.problem === "signedOut") {
+    return <Notice title={t("signedOutTitle")} hint={t("signedOutHint")} action={t("verifyAgain")}
+      onAction={() => { session.current.stop(); setScreen("verify"); }} />;
+  }
+  if (screen === "talk" && (chat.phase === "waiting" || chat.phase === "matched")) {
     return (
-      <Chat t={t} lang={lang} demo={(params.get("demo") as ChatDemo) || "live"}
-        onNext={() => go("waiting")} onHome={() => go("home")} />
+      <Waiting key={chat.search} t={t} lang={lang} scope={prefs.scope} matched={chat.phase === "matched"}
+        offline={chat.offline} onCancel={goHome} onWiden={() => session.current.widen()} />
     );
   }
-  return <Home t={t} online={Number(params.get("online") ?? 0)} onStart={() => go("waiting")} onLang={toggleLang} />;
+  if (screen === "talk" && chat.phase !== "off") {
+    return (
+      <Chat key={chat.search} t={t} lang={lang} chat={chat}
+        onSend={(text) => session.current.send(text)} onTyping={() => session.current.typingNow()}
+        onNext={() => session.current.next()} onHome={goHome} />
+    );
+  }
+  return (
+    <Home t={t} online={who?.online ?? 0} busy={busy} message={notice && t(notice)}
+      error={offline ? t("err_network") : ""} onStart={start}
+      onLang={() => changeLang(lang === "bn" ? "en" : "bn")} onSettings={() => setScreen("settings")} />
+  );
 }

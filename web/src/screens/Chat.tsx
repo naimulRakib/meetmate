@@ -1,31 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { fakeChat, fakeReply, type Message } from "../fake";
 import { CheckIcon, ClockIcon, NextIcon, SendIcon } from "../icons";
-import type { Lang, T } from "../i18n";
+import { icebreakers, type Lang, type T } from "../i18n";
+import type { ChatState } from "../session";
 
-export type ChatDemo = "live" | "typing" | "ending" | "left" | "blocked" | "new";
-
-export function Chat({ t, lang, demo, onNext, onHome }: {
-  t: T; lang: Lang; demo: ChatDemo; onNext: () => void; onHome: () => void;
+export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
+  t: T; lang: Lang; chat: ChatState; onSend: (text: string) => void;
+  onTyping: () => void; onNext: () => void; onHome: () => void;
 }) {
-  const [sent, setSent] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
-  const [typing, setTyping] = useState(demo === "typing");
-  const [countdown, setCountdown] = useState(demo === "ending" ? 3 : 0);
-  const [error, setError] = useState(demo === "blocked");
+  const [countdown, setCountdown] = useState(0);
+  const [dismissed, setDismissed] = useState(0); // which refusal has been answered
   const list = useRef<HTMLDivElement>(null);
-  const timers = useRef<number[]>([]);
-  const later = (ms: number, fn: () => void) => timers.current.push(window.setTimeout(fn, ms));
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-
-  const base = demo === "new" ? [] : fakeChat[lang];
-  const messages = [...base, ...sent];
-  const left = demo === "left";
+  const { messages, typing, rejected } = chat;
+  const left = chat.phase === "ended";
 
   useLayoutEffect(() => {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, typing, left]);
+
+  // Give a refused message back to edit, unless something new is being typed.
+  useEffect(() => {
+    if (rejected) setDraft((d) => d || rejected.text);
+  }, [rejected?.n]);
+
+  useEffect(() => {
+    if (left) setCountdown(0);
+  }, [left]);
 
   useEffect(() => {
     if (countdown === 0) return;
@@ -36,38 +37,39 @@ export function Chat({ t, lang, demo, onNext, onHome }: {
   function submit(e: Event) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text) return;
-    const id = Date.now();
+    if (!text || chat.restoring) return;
     setDraft("");
-    setError(false);
-    setSent((s) => [...s, { id, mine: true, text, state: "sending" }]);
-    later(500, () => setSent((s) => s.map((m) => (m.id === id ? { ...m, state: "sent" } : m))));
-    later(1100, () => setTyping(true));
-    later(2600, () => {
-      setTyping(false);
-      setSent((s) => [...s, { id: id + 1, mine: false, text: fakeReply[lang] }]);
-    });
+    onSend(text);
   }
 
   const lastMine = [...messages].reverse().find((m) => m.mine);
+  const banner = left ? null
+    : chat.restoring ? "restoring"
+    : chat.offline ? "offline"
+    : chat.peerAway ? "peerAway"
+    : chat.stopping ? "stopping" : null;
+  const reason = rejected && rejected.n !== dismissed ? rejected.reason : "";
 
   return (
     <main class="screen chat">
       <header class="chat-head">
-        <span class="dot" data-off={left} />
-        <h1>{t("chatTitle")}</h1>
+        <span class="dot" data-off={left || chat.peerAway || chat.offline || chat.restoring} />
+        <h1 tabIndex={-1}>{t("chatTitle")}</h1>
       </header>
+      <p class="banner" role="status">{banner && t(banner)}</p>
 
       <div class="messages" ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}>
         <div class="messages-inner">
-          <div class="icebreaker">
-            <p class="quiet">{t("icebreakerLead")}</p>
-            <p class="icebreaker-q">{t("icebreaker")}</p>
-          </div>
+          {!chat.restoring && (
+            <div class="icebreaker">
+              <p class="quiet">{t("icebreakerLead")}</p>
+              <p class="icebreaker-q">{icebreakers[lang][chat.icebreaker]}</p>
+            </div>
+          )}
           {messages.map((m) => (
-            <div key={m.id} class={`msg ${m.mine ? "mine" : "theirs"}`}>
+            <div key={`${m.mine}${m.id}`} class={`msg ${m.mine ? "mine" : "theirs"}`}>
               <span class="sr-only">{m.mine ? t("you") : t("them")}: </span>
-              <p class="bubble">{m.text}</p>
+              <p class="bubble" dir="auto">{m.text}</p>
               {m === lastMine && (
                 <span class="state">
                   {m.state === "sending" ? <ClockIcon /> : <CheckIcon />}
@@ -86,7 +88,7 @@ export function Chat({ t, lang, demo, onNext, onHome }: {
             <h2>{t("left")}</h2>
             <p class="quiet">{t("leftHint")}</p>
             <button class="btn-primary" onClick={onNext}>{t("findNew")}</button>
-            <button class="btn-text" onClick={onHome}>{t("home")}</button>
+            <button class="btn-text start" onClick={onHome}>{t("home")}</button>
           </div>
         ) : countdown > 0 ? (
           <div class="undo">
@@ -95,14 +97,20 @@ export function Chat({ t, lang, demo, onNext, onHome }: {
           </div>
         ) : (
           <>
-            {error && <p class="error" role="alert">{t("blocked")}</p>}
+            {(reason === "link" || reason === "phone" || reason === "rate" || reason === "long") && (
+              <p class="error" role="alert">{t(`reject_${reason === "phone" ? "link" : reason}`)}</p>
+            )}
             <form class="composer" onSubmit={submit}>
               <button type="button" class="btn-next" onClick={() => setCountdown(3)} aria-label={`${t("next")}: ${t("nextLabel")}`}>
                 <NextIcon /><span>{t("next")}</span>
               </button>
               <input value={draft} maxLength={1000} placeholder={t("placeholder")} aria-label={t("inputLabel")}
-                autocomplete="off" enterkeyhint="send"
-                onInput={(e) => setDraft(e.currentTarget.value)} />
+                autocomplete="off" enterkeyhint="send" dir="auto"
+                onInput={(e) => {
+                  setDraft(e.currentTarget.value);
+                  setDismissed(rejected?.n ?? 0);
+                  if (e.currentTarget.value) onTyping();
+                }} />
               {/* preventDefault on pointer down keeps the phone keyboard open. */}
               <button type="submit" class="btn-send" aria-label={t("send")} onPointerDown={(e) => e.preventDefault()}>
                 <SendIcon />
