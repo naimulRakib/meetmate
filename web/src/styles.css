@@ -209,7 +209,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
 .page-body > * { flex: none; }
 .page > .actions, .page-form > .actions { flex: none; padding: 12px 0 max(16px, env(safe-area-inset-bottom)); }
 .notice .page-body { justify-content: center; }
-h1[tabindex="-1"]:focus { outline: none; }
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .meta { font-size: var(--meta); }
 .field { width: 100%; height: 56px; padding: 0 14px; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius); }
 .field[aria-invalid="true"] { border-color: var(--red); outline-color: var(--red); }

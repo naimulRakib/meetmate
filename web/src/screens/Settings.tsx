@@ -54,10 +54,11 @@ export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, 
       <div class="actions"><button class="btn-primary" onClick={onBack}>{t("done")}</button></div>
 
       <dialog ref={dialog} class="confirm" aria-labelledby="del-title">
-        <h2 id="del-title">{t("deleteAsk")}</h2>
+        {/* Focus starts at the top, so a small screen shows the text from its beginning. */}
+        <h2 id="del-title" tabIndex={-1} autofocus>{t("deleteAsk")}</h2>
         <p>{t("deleteWarn")}</p>
         <p>{t("deleteKept")}</p>
-        <button class="btn-secondary" autofocus onClick={() => dialog.current?.close()}>{t("deleteNo")}</button>
+        <button class="btn-secondary" onClick={() => dialog.current?.close()}>{t("deleteNo")}</button>
         <button class="btn-primary destroy" onClick={remove} disabled={busy}>{busy ? t("wait") : t("deleteYes")}</button>
       </dialog>
     </main>
