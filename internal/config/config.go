@@ -28,6 +28,7 @@ type Config struct {
 	Hours      hours.Hours
 	Operator   string // who runs this MeetMate, shown to users
 	Contact    string // their email address
+	Pprof      string // profiling address: dev mode on 127.0.0.1 only
 }
 
 // Load reads path (if it exists), lets real environment variables win, and
@@ -79,6 +80,7 @@ func From(get func(string) string) (Config, error) {
 		AdminHash:  get("ADMIN_PASSWORD_HASH"),
 		Operator:   get("OPERATOR_NAME"),
 		Contact:    get("CONTACT_EMAIL"),
+		Pprof:      get("PPROF_ADDR"),
 		SMTP: SMTP{
 			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
 			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),
@@ -90,6 +92,12 @@ func From(get func(string) string) (Config, error) {
 	}
 	if len(c.HMACKey) < 32 {
 		return c, errors.New("EMAIL_HMAC_KEY is missing or shorter than 32 characters; set it in .env")
+	}
+	if c.Pprof != "" {
+		// Profiles show the insides of a running server.
+		if host, _, err := net.SplitHostPort(c.Pprof); !c.Dev || err != nil || host != "127.0.0.1" {
+			return c, errors.New("PPROF_ADDR works only in dev mode and only on 127.0.0.1")
+		}
 	}
 	if !c.Dev {
 		if strings.TrimSpace(c.Operator) == "" || strings.TrimSpace(c.Contact) == "" {

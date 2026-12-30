@@ -129,6 +129,22 @@ Browser test and screenshots need Google Chrome installed:
 Screenshots go to `screenshots/app/` (360, 390, 1280 px) and `screenshots/safety/`
 (360 and 390 px, admin at 1280 px), in Bangla and English.
 
+## Load test
+
+macOS or Linux. It builds the server, runs it on a temporary database with
+`GOMAXPROCS=2` and `GOMEMLIMIT=2500MiB`, and drives simulated users over
+loopback. It never opens `./data/meetmate.db`. Build the page once first
+(`cd web && npm ci && npm run build`).
+
+    go run ./tools/loadtest -short     # 1,000 users, 2 minutes
+    go run ./tools/loadtest -full      # every stage, over 2 hours
+
+Results go to `loadtest-results/`; [LOADTEST.md](LOADTEST.md) records what was
+measured here and what it cannot prove. It uses ports 8490 and 8491.
+
+For profiles of a running server in dev mode, set `PPROF_ADDR=127.0.0.1:6060`.
+Any other address, or production mode, stops the server from starting.
+
 ## Going online later
 
 Not built or tried yet. These are the settings that change, all in `.env`:
@@ -168,6 +184,7 @@ TLS and pass WebSocket upgrades for `/ws`. Raise the open-file limit
     internal/hours    opening hours
     internal/alert    outside alerts for urgent reports
     tools/admin-password  sets the admin password
+    tools/loadtest        the load test
     config/           word lists and emergency numbers
     web/              Preact app
 

@@ -35,3 +35,21 @@ func TestProductionRules(t *testing.T) {
 		t.Error("production allows only APP_ORIGIN", prod.AllowedOrigins(), err)
 	}
 }
+
+func TestPprofOnlyLocalDev(t *testing.T) {
+	load := func(dev, addr string) error {
+		_, err := From(func(k string) string {
+			return map[string]string{"MEETMATE_DEV": dev, "PPROF_ADDR": addr, "EMAIL_HMAC_KEY": "0123456789012345678901234567890123456789",
+				"SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "https://x.example", "OPERATOR_NAME": "o", "CONTACT_EMAIL": "c@x.example"}[k]
+		})
+		return err
+	}
+	if load("1", "127.0.0.1:6060") != nil {
+		t.Error("local dev profiling refused")
+	}
+	for _, c := range [][2]string{{"", "127.0.0.1:6060"}, {"1", ":6060"}, {"1", "0.0.0.0:6060"}, {"1", "192.168.0.2:6060"}, {"1", "localhost:6060"}} {
+		if load(c[0], c[1]) == nil {
+			t.Error("pprof allowed", c)
+		}
+	}
+}

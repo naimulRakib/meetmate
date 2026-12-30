@@ -47,6 +47,11 @@ func run() error {
 	if cfg.Dev && cfg.SMTP.Host == "" {
 		sender = mail.Terminal{Out: os.Stdout}
 	}
+	if cfg.Pprof != "" {
+		if err := serveProfiles(cfg.Pprof); err != nil {
+			return err
+		}
+	}
 	words, err := filter.Load(cfg.FilterDir)
 	if err != nil {
 		return err

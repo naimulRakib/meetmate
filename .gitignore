@@ -3,5 +3,6 @@
 node_modules/
 web/dist/
 screenshots/
+loadtest-results/
 .DS_Store
 /bin/
