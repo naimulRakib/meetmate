@@ -46,7 +46,8 @@ After the QA fixes, which changed the matcher and the database settings:
 | 12,000 | 5 min | 4.5 / 9.1 ms | 1 ms / 0.1 s | 416,008 | 0 | 959 MiB | met |
 | 5,000, then SIGTERM | 3 min | 1.0 / 4.3 ms | 1 ms / 0.24 s | 137,222 | **1** | 406 MiB | **failed**, see below |
 
-FINAL_ROWS
+**Not measured yet:** the version with the gender lists, and SIGTERM after the tool was corrected. A run was started, but the laptop
+went to sleep in the middle, so its numbers were thrown away.
 
 Nobody was in two rooms, and nothing was repeated or misrouted, in any stage.
 

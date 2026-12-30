@@ -76,7 +76,8 @@ A pass whose 180 days are over stays in the database until its owner deletes it.
 ## After the fixes
 
 Each fix except L2 (one server setting, no test of its own) has a test that failed before it and passes now. Everything below was run again on the fixed version, which also has the
-new gender choice and invite button.
+new gender choice and invite button, with two exceptions: the load test (see LOADTEST.md), and the layout checks at 390 px and in Firefox
+and WebKit, which were last run on the fixed version before those two features.
 
 | Fix | Test |
 |---|---|
