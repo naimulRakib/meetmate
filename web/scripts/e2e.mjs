@@ -1,10 +1,9 @@
 // Two real browsers against the real server. Run: npm run build && npm run e2e
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
-import { startServer } from "./harness.mjs";
+import { launch, startServer } from "./harness.mjs";
 
 const server = await startServer(8191);
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launch();
 const errors = [];
 let steps = 0;
 const ok = (s) => console.log(`ok ${++steps} - ${s}`);

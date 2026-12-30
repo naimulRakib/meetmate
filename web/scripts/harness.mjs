@@ -17,7 +17,9 @@ export const shotsDir = (name) => `../screenshots/${engine === "chrome" ? "" : e
 
 export const ADMIN_PASSWORD = "browser-test-password";
 
+// PORT_OFFSET lets several checks run side by side.
 export async function startServer(port, extra = {}) {
+  port += Number(process.env.PORT_OFFSET ?? 0);
   const dir = mkdtempSync(join(tmpdir(), "meetmate-"));
   const bin = join(dir, process.platform === "win32" ? "server.exe" : "server");
   execFileSync("go", ["build", "-o", bin, "./cmd/meetmate"], { cwd: root, stdio: "inherit" });

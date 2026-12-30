@@ -1,11 +1,10 @@
 // A reports B, the admin bans B, B stays banned after verifying again, and
 // appeals. Takes about 75 s: a new code can only be asked for once a minute.
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
-import { openAdmin, startServer } from "./harness.mjs";
+import { launch, openAdmin, startServer } from "./harness.mjs";
 
 const server = await startServer(8193);
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await launch();
 const errors = [];
 let steps = 0;
 const ok = (s) => console.log(`ok ${++steps} - ${s}`);
