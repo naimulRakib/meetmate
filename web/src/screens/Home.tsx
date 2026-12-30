@@ -1,16 +1,17 @@
 import { Card } from "../Card";
-import { SettingsIcon } from "../icons";
+import { SettingsIcon, ShieldIcon } from "../icons";
 import type { T } from "../i18n";
 
-export function Home({ t, online, busy, message, error, onStart, onLang, onSettings }: {
+export function Home({ t, online, busy, message, error, onStart, onLang, onSettings, onInfo }: {
   t: T; online: number; busy: boolean; message: string; error: string;
-  onStart: () => void; onLang: () => void; onSettings: () => void;
+  onStart: () => void; onLang: () => void; onSettings: () => void; onInfo: () => void;
 }) {
   return (
     <main class="screen home">
       <header class="topbar">
         <span class="wordmark">MeetMate</span>
         <button class="btn-text" onClick={onLang} aria-label={t("switchLangLabel")}>{t("switchLang")}</button>
+        <button class="btn-icon" onClick={onInfo} aria-label={t("info")}><ShieldIcon /></button>
         <button class="btn-icon" onClick={onSettings} aria-label={t("settings")}><SettingsIcon /></button>
       </header>
 

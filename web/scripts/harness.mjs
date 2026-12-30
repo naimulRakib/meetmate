@@ -7,15 +7,21 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(import.meta.url), "../../..");
 
+export const ADMIN_PASSWORD = "browser-test-password";
+
 export async function startServer(port) {
   const dir = mkdtempSync(join(tmpdir(), "meetmate-"));
   const bin = join(dir, process.platform === "win32" ? "server.exe" : "server");
   execFileSync("go", ["build", "-o", bin, "./cmd/meetmate"], { cwd: root, stdio: "inherit" });
+  // Through the real setup command, so it is tested too.
+  const hash = execFileSync("go", ["run", "./tools/admin-password", "-print"], { cwd: root, input: ADMIN_PASSWORD + "\n" })
+    .toString().trim().split("=").slice(1).join("=");
   const child = spawn(bin, [], {
     cwd: root,
     env: {
       ...process.env, MEETMATE_DEV: "1", EMAIL_HMAC_KEY: "browser-test-key-".repeat(3),
-      LISTEN_ADDR: `127.0.0.1:${port}`, DB_PATH: join(dir, "test.db"), APP_ORIGIN: "", SMTP_HOST: "",
+      LISTEN_ADDR: `127.0.0.1:${port}`, DB_PATH: join(dir, "test.db"), APP_ORIGIN: "", SMTP_HOST: "", ADMIN_ADDR: `127.0.0.1:${port + 100}`, ADMIN_PASSWORD_HASH: hash,
+      FILTER_DIR: join(root, "config", "filter"),
     },
   });
   const codes = [];
@@ -33,6 +39,7 @@ export async function startServer(port) {
   await started;
   return {
     url: `http://localhost:${port}`,
+    admin: `http://127.0.0.1:${port + 100}`,
     log: () => log,
     /** The oldest unread code printed in the "terminal". */
     async code() {
@@ -45,4 +52,14 @@ export async function startServer(port) {
       rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** Signs in to the admin pages in their own browser context. */
+export async function openAdmin(browser, server, options = {}) {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options })).newPage();
+  await page.goto(server.admin);
+  await page.locator("#password").fill(ADMIN_PASSWORD);
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: /Open reports/ }).waitFor();
+  return page;
 }

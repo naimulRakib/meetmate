@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CheckIcon, ClockIcon, NextIcon, SendIcon } from "../icons";
+import { CheckIcon, ClockIcon, NextIcon, SendIcon, ShieldIcon } from "../icons";
 import { icebreakers, type Lang, type T } from "../i18n";
+import type { Result } from "../api";
 import type { ChatState } from "../session";
+import { SafetySheet } from "./Safety";
 
-export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
+export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock, onReport }: {
   t: T; lang: Lang; chat: ChatState; onSend: (text: string) => void;
   onTyping: () => void; onNext: () => void; onHome: () => void;
+  onBlock: () => Promise<Result>; onReport: (reason: string, note: string) => Promise<Result>;
 }) {
+  const [sheet, setSheet] = useState<null | "menu" | "report">(null);
+  const [shown, setShown] = useState<string[]>([]); // hidden messages tapped open
   const [draft, setDraft] = useState("");
   const [countdown, setCountdown] = useState(0);
   const [dismissed, setDismissed] = useState(0); // which refusal has been answered
@@ -20,8 +25,9 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
   }, [messages.length, typing, left]);
 
   // Give a refused message back to edit, unless something new is being typed.
-  useEffect(() => {
-    if (rejected) setDraft((d) => d || rejected.text);
+  useLayoutEffect(() => {
+    // A severe message is not handed back.
+    if (rejected && rejected.reason !== "severe") setDraft((d) => d || rejected.text);
   }, [rejected?.n]);
 
   useEffect(() => {
@@ -55,6 +61,11 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
       <header class="chat-head">
         <span class="dot" data-off={left || chat.peerAway || chat.offline || chat.restoring} />
         <h1 tabIndex={-1}>{t("chatTitle")}</h1>
+        {!left && !chat.restoring && (
+          <button class="btn-safety" aria-haspopup="dialog" onClick={() => { setCountdown(0); setSheet("menu"); }}>
+            <ShieldIcon />{t("safety")}
+          </button>
+        )}
       </header>
       <p class="banner" role="status">{banner && t(banner)}</p>
 
@@ -69,7 +80,9 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
           {messages.map((m) => (
             <div key={`${m.mine}${m.id}`} class={`msg ${m.mine ? "mine" : "theirs"}`}>
               <span class="sr-only">{m.mine ? t("you") : t("them")}: </span>
-              <p class="bubble" dir="auto">{m.text}</p>
+              {m.hidden && !shown.includes(m.id)
+                ? <button class="bubble veiled" onClick={() => setShown([...shown, m.id])}>{t("hidden")}</button>
+                : <p class="bubble" dir="auto">{m.text}</p>}
               {m === lastMine && (
                 <span class="state">
                   {m.state === "sending" ? <ClockIcon /> : <CheckIcon />}
@@ -88,7 +101,10 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
             <h2>{t("left")}</h2>
             <p class="quiet">{t("leftHint")}</p>
             <button class="btn-primary" onClick={onNext}>{t("findNew")}</button>
-            <button class="btn-text start" onClick={onHome}>{t("home")}</button>
+            <div class="ended-links">
+              <button class="btn-text start" onClick={onHome}>{t("home")}</button>
+              {chat.reportable && <button class="btn-text" onClick={() => setSheet("report")}>{t("reportThis")}</button>}
+            </div>
           </div>
         ) : countdown > 0 ? (
           <div class="undo">
@@ -97,7 +113,7 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
           </div>
         ) : (
           <>
-            {(reason === "link" || reason === "phone" || reason === "rate" || reason === "long") && (
+            {(reason === "link" || reason === "phone" || reason === "rate" || reason === "long" || reason === "severe") && (
               <p class="error" role="alert">{t(`reject_${reason === "phone" ? "link" : reason}`)}</p>
             )}
             <form class="composer" onSubmit={submit}>
@@ -119,6 +135,8 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome }: {
           </>
         )}
       </div>
+
+      {sheet && <SafetySheet t={t} lang={lang} start={sheet} onClose={() => setSheet(null)} onBlock={onBlock} onReport={onReport} />}
     </main>
   );
 }

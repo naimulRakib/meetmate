@@ -1,10 +1,10 @@
 // The live connection and the state of the current search or chat.
-import { me } from "./api";
+import { blockPeer, me, reportChat, type Result } from "./api";
 import type { Prefs } from "./prefs";
 
-export type Message = { id: string; mine: boolean; text: string; state?: "sending" | "sent" };
-export type Phase = "off" | "waiting" | "matched" | "chat" | "ended";
-export type Problem = null | "replaced" | "banned" | "stopped" | "signedOut";
+export type Message = { id: string; mine: boolean; text: string; state?: "sending" | "sent"; hidden?: boolean };
+export type Phase = "off" | "waiting" | "matched" | "chat" | "ended" | "reported" | "blocked" | "underage";
+export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut";
 
 export type ChatState = {
   phase: Phase;
@@ -18,15 +18,17 @@ export type ChatState = {
   restoring: boolean;
   stopping: boolean;
   problem: Problem;
-  bannedUntil: number;
+  reportable: boolean; // an ended chat can be reported for a while
+  danger: boolean; // the report was about a threat
   rejected: null | { reason: string; text: string; n: number };
 };
 
 const initial: ChatState = {
   phase: "off", search: 0, room: "", icebreaker: 0, messages: [], peerAway: false, typing: false,
-  offline: false, restoring: false, stopping: false, problem: null, bannedUntil: 0, rejected: null,
+  offline: false, restoring: false, stopping: false, problem: null, reportable: false, danger: false, rejected: null,
 };
 
+const REPORTABLE_MS = 120_000; // as long as the server keeps an ended chat
 const MEET_MS = 500; // cards touch and open; the chat then fades in (styles.css)
 
 export class Session {
@@ -41,6 +43,7 @@ export class Session {
   private attempts = 0;
   private lastHeard = 0;
   private lastTyping = 0;
+  private refusals = 0;
   private timers: Record<string, number> = {};
 
   constructor() {
@@ -105,6 +108,24 @@ export class Session {
   next() {
     this.leaveRoom();
     this.search(this.prefs);
+  }
+
+  /** Send a report. The server uses its own copy of the chat. */
+  async report(reason: string, note: string): Promise<Result> {
+    const r = await reportChat(this.state.room, reason, note);
+    if (r.ok) this.done("reported", reason === "threat");
+    return r;
+  }
+
+  async block(): Promise<Result> {
+    const r = await blockPeer(this.state.room);
+    if (r.ok) this.done("blocked", false);
+    return r;
+  }
+
+  private done(phase: Phase, danger: boolean) {
+    this.leftRoom = this.state.room;
+    this.set({ phase, danger, room: "", messages: [], typing: false, peerAway: false, reportable: false });
   }
 
   /** Cancel, or go Home: leave whatever we are in and close. */
@@ -184,10 +205,10 @@ export class Session {
     this.later("retry", delay, () => this.open());
   }
 
-  private fail(problem: Problem, bannedUntil = 0) {
+  private fail(problem: Problem) {
     this.wanted = false;
     this.close();
-    this.set({ problem, bannedUntil, offline: false, restoring: false });
+    this.set({ problem, offline: false, restoring: false });
   }
 
   private receive(f: any) {
@@ -204,7 +225,7 @@ export class Session {
         this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
         break;
       case "msg":
-        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text }], typing: false });
+        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text, hidden: f.hidden }], typing: false });
         break;
       case "ack":
         this.set({ messages: this.state.messages.map((m) => (m.mine && m.id === f.id ? { ...m, state: "sent" } : m)) });
@@ -214,7 +235,7 @@ export class Session {
         if (!m || f.reason === "noroom") break;
         this.set({
           messages: this.state.messages.filter((x) => x !== m),
-          rejected: { reason: f.reason, text: m.text, n: (this.state.rejected?.n ?? 0) + 1 },
+          rejected: { reason: f.reason, text: m.text, n: ++this.refusals },
         });
         break;
       }
@@ -229,6 +250,9 @@ export class Session {
       case "ended":
         if (mine) this.end();
         break;
+      case "underage":
+        this.done("underage", false);
+        break;
       case "shutdown":
         if (this.state.phase === "waiting") this.fail("stopped");
         else this.set({ stopping: true });
@@ -237,7 +261,8 @@ export class Session {
         this.fail("replaced");
         break;
       case "error":
-        if (f.code === "banned") this.fail("banned", f.until);
+        if (f.code === "banned") this.fail("banned");
+        else if (f.code === "warning") this.fail("warning");
         else if (f.code === "shutting_down") this.fail("stopped");
         else if (f.code === "unauthorized") this.fail("signedOut");
         else this.later("join", 1_000, () => this.state.phase === "waiting" && this.join());
@@ -249,7 +274,7 @@ export class Session {
     const { phase } = this.state;
     if (f.state === "chat" && f.room !== this.leftRoom) {
       const history: Message[] = (f.history ?? []).map((m: any) => ({
-        id: m.id, mine: m.mine, text: m.text, state: m.mine ? "sent" : undefined,
+        id: m.id, mine: m.mine, text: m.text, state: m.mine ? "sent" : undefined, hidden: m.hidden,
       }));
       const unsent = this.state.room === f.room
         ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))
@@ -268,8 +293,9 @@ export class Session {
   }
 
   private end() {
+    this.later("report", REPORTABLE_MS, () => this.set({ reportable: false }));
     this.set({
-      phase: "ended", typing: false, peerAway: false, restoring: false,
+      phase: "ended", typing: false, peerAway: false, restoring: false, reportable: !!this.state.room,
       messages: this.state.messages.filter((m) => m.state !== "sending"),
     });
   }

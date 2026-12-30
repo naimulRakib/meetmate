@@ -66,8 +66,9 @@ try {
   await b.page.getByRole("textbox").waitFor();
   const q = (u) => u.page.locator(".icebreaker-q").textContent();
   assert.equal(await q(a), await q(b));
-  assert.equal(await a.page.locator(".chat-head").innerText(), "Verified Campus");
-  ok("matched; same icebreaker; header shows only Verified Campus");
+  assert.equal(await a.page.locator(".chat-head h1").innerText(), "Verified Campus");
+  assert.doesNotMatch(await a.page.locator(".chat-head").innerText(), /buet|du\.ac|\.bd/i);
+  ok("matched; same icebreaker; header names no campus");
 
   await a.say("হ্যালো! <img src=x onerror=alert(1)>");
   await b.see("হ্যালো! <img src=x onerror=alert(1)>");
@@ -85,7 +86,10 @@ try {
   assert.equal(await a.page.getByRole("textbox").inputValue(), "আমার number ০১৭১২৩৪৫৬৭৮");
   assert.equal(await b.bubbles("number"), 0);
   await a.page.getByRole("textbox").fill("");
-  ok("typing shows; a Bangla-digit phone number is refused and handed back");
+  await a.say("www.example.com");
+  await a.see("Link আর phone number পাঠানো যায় না।");
+  await a.page.getByRole("textbox").fill("");
+  ok("typing shows; a Bangla-digit phone number and then a link are refused and handed back");
 
   b.net.cut();
   await a.see("অপরজনের সংযোগ কেটে গেছে।");

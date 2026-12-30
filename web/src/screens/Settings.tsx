@@ -3,10 +3,11 @@ import { deleteData } from "../api";
 import type { Key, Lang, T } from "../i18n";
 import { PrefsFields, TopBar } from "../parts";
 import type { Prefs } from "../prefs";
+import { InfoLinks, type InfoPage } from "./Info";
 
-export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, onDeleted }: {
+export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
   t: T; lang: Lang; verified: boolean; prefs: Prefs; onPrefs: (p: Prefs) => void;
-  onLang: (l: Lang) => void; onBack: () => void; onDeleted: (banned: boolean) => void;
+  onLang: (l: Lang) => void; onBack: () => void; onDeleted: (banned: boolean) => void; onInfo: (p: InfoPage) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
@@ -44,6 +45,10 @@ export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, on
           {verified && <button class="btn-text danger start" onClick={() => dialog.current?.showModal()}>{t("deleteData")}</button>}
           {error && <p class="error" role="alert">{t(error)}</p>}
         </section>
+        <section class="group">
+          <h2>{t("info")}</h2>
+          <InfoLinks t={t} onOpen={onInfo} />
+        </section>
         <p class="footer">{t("notOfficial")}</p>
       </div>
       <div class="actions"><button class="btn-primary" onClick={onBack}>{t("done")}</button></div>
@@ -51,6 +56,7 @@ export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, on
       <dialog ref={dialog} class="confirm" aria-labelledby="del-title">
         <h2 id="del-title">{t("deleteAsk")}</h2>
         <p>{t("deleteWarn")}</p>
+        <p>{t("deleteKept")}</p>
         <button class="btn-secondary" autofocus onClick={() => dialog.current?.close()}>{t("deleteNo")}</button>
         <button class="btn-primary destroy" onClick={remove} disabled={busy}>{busy ? t("wait") : t("deleteYes")}</button>
       </dialog>

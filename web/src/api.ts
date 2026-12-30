@@ -1,4 +1,8 @@
-export type Me = { verified: boolean; inChat?: boolean; online?: number };
+export type Ban = {
+  reason: string; kind: "ban" | "auto" | "hold"; until: number; forever: boolean;
+  appeal: "" | "open" | "rejected" | "accepted"; canAppeal: boolean;
+};
+export type Me = { verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string };
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };
 
 async function call(method: string, path: string, data?: unknown): Promise<Result> {
@@ -24,3 +28,7 @@ export async function me(): Promise<Me | null> {
 export const requestCode = (email: string, consent: boolean) => call("POST", "/api/otp/request", { email, consent });
 export const verifyCode = (email: string, code: string) => call("POST", "/api/otp/verify", { email, code });
 export const deleteData = () => call("DELETE", "/api/me");
+export const reportChat = (room: string, reason: string, note: string) => call("POST", "/api/report", { room, reason, note });
+export const blockPeer = (room: string) => call("POST", "/api/block", { room });
+export const sendAppeal = (text: string) => call("POST", "/api/appeal", { text });
+export const warningSeen = () => call("POST", "/api/warning/seen", {});

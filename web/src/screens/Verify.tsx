@@ -7,7 +7,9 @@ import { TopBar } from "../parts";
 const digits = (s: string) =>
   s.replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x9e6)).replace(/\D/g, "").slice(0, 6);
 
-export function Verify({ t, onBack, onDone }: { t: T; onBack: () => void; onDone: () => void }) {
+export function Verify({ t, onBack, onDone, onRules }: {
+  t: T; onBack: () => void; onDone: () => void; onRules: () => void;
+}) {
   const [step, setStep] = useState<"mail" | "code">("mail");
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(false);
@@ -74,6 +76,7 @@ export function Verify({ t, onBack, onDone }: { t: T; onBack: () => void; onDone
               onInput={(e) => setEmail(e.currentTarget.value)} />
             <p class="quiet meta" id="mail-hint">{t("mailHint")}</p>
             {problem}
+            <button type="button" class="btn-text start" onClick={onRules}>{t("info")}</button>
           </div>
           <div class="actions">
             <label class="check">

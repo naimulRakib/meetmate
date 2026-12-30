@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { me, type Me } from "./api";
-import { num, translator, type Lang } from "./i18n";
+import { me, warningSeen, type Me } from "./api";
+import { translator, type Lang } from "./i18n";
 import { Notice } from "./parts";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { Chat } from "./screens/Chat";
 import { Home } from "./screens/Home";
+import { Info, type InfoPage } from "./screens/Info";
 import { Preferences } from "./screens/Preferences";
 import { Settings } from "./screens/Settings";
+import { Banned, Done, Underage, Warning } from "./screens/Standing";
 import { Verify } from "./screens/Verify";
 import { Waiting } from "./screens/Waiting";
 import { Session } from "./session";
@@ -41,6 +43,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<"" | "deleted" | "deletedBanned">("");
   const [offline, setOffline] = useState(false);
+  const [info, setInfo] = useState<InfoPage | null>(null); // shown over whatever is open
+  const tabs = useRef<BroadcastChannel | null>(null);
   const session = useRef<Session>(null as unknown as Session);
   session.current ??= new Session();
   const [chat, setChat] = useState(session.current.state);
@@ -58,12 +62,43 @@ export function App() {
     });
   }, []);
 
+  // A ban or warning closes the chat; show why, in every tab of this browser.
+  useEffect(() => {
+    if (chat.problem !== "banned" && chat.problem !== "warning") return;
+    session.current.stop();
+    setScreen("home");
+    me().then((m) => {
+      setWho(m);
+      tabs.current?.postMessage("standing");
+    });
+  }, [chat.problem]);
+
+  useEffect(() => {
+    const channel = (tabs.current = new BroadcastChannel("meetmate"));
+    const check = () => me().then((m) => {
+      if (!m) return;
+      setWho(m);
+      if (m.restriction) {
+        session.current.stop();
+        setScreen((s) => (s === "settings" ? s : "home"));
+      }
+    });
+    channel.onmessage = check;
+    const visible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      channel.close();
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
 
   // Tell screen reader and keyboard users where they are now.
-  const view = screen === "talk" ? (chat.problem ?? (chat.phase === "waiting" || chat.phase === "matched" ? "waiting" : "chat")) : screen;
+  const view = info ?? (who?.restriction ? "banned" : who?.warning ? "warning"
+    : screen === "talk" ? (chat.problem ?? (chat.phase === "matched" ? "waiting" : chat.phase)) : screen);
   useEffect(() => {
     document.querySelector<HTMLElement>("h1[tabindex]")?.focus({ preventScroll: true });
   }, [view]);
@@ -93,12 +128,22 @@ export function App() {
     setBusy(false);
     setWho(m);
     if (!m) setOffline(true);
+    else if (m.restriction || m.warning) return; // their page takes over
     else if (m.verified) search(); // one tap for returning users
     else setScreen("verify");
   }
 
+  if (info) {
+    return <Info t={t} lang={lang} page={info} onOpen={setInfo}
+      onBack={() => setInfo(info === "menu" || screen !== "home" ? null : "menu")} />;
+  }
   if (screen === "verify") {
-    return <Verify t={t} onBack={goHome} onDone={() => { setWho({ verified: true }); setScreen("prefs"); }} />;
+    return <Verify t={t} onBack={goHome} onRules={() => setInfo("menu")}
+      onDone={async () => {
+        const m = await me(); // the same mail is the same pass, ban and all
+        setWho(m ?? { verified: true });
+        setScreen(m?.restriction || m?.warning ? "home" : "prefs");
+      }} />;
   }
   if (screen === "prefs") {
     return <Preferences t={t} lang={lang} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={search} />;
@@ -106,7 +151,7 @@ export function App() {
   if (screen === "settings") {
     return (
       <Settings t={t} lang={lang} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
-        onLang={changeLang} onBack={goHome}
+        onLang={changeLang} onBack={goHome} onInfo={setInfo}
         onDeleted={(banned) => {
           setNotice(banned ? "deletedBanned" : "deleted");
           setWho({ verified: false });
@@ -114,14 +159,29 @@ export function App() {
         }} />
     );
   }
+  if (who?.restriction) {
+    return <Banned t={t} lang={lang} ban={who.restriction} onRefresh={() => me().then((m) => m && setWho(m))}
+      onSettings={() => setScreen("settings")} onInfo={() => setInfo("menu")}
+      onLang={() => changeLang(lang === "bn" ? "en" : "bn")} />;
+  }
+  if (who?.warning) {
+    return <Warning t={t} reason={who.warning} busy={busy} onRules={() => setInfo("rules")}
+      onSeen={async () => {
+        setBusy(true);
+        await warningSeen();
+        setWho((await me()) ?? who);
+        setBusy(false);
+      }} />;
+  }
+  if (screen === "talk" && (chat.phase === "reported" || chat.phase === "blocked")) {
+    return <Done t={t} lang={lang} kind={chat.phase} danger={chat.danger} onNext={() => session.current.next()} onHome={goHome} />;
+  }
+  if (screen === "talk" && chat.phase === "underage") {
+    return <Underage t={t} onHome={goHome} onRules={() => setInfo("rules")} />;
+  }
   if (screen === "talk" && chat.problem === "replaced") {
     return <Notice title={t("replacedTitle")} hint={t("replacedHint")} action={t("useHere")}
       onAction={async () => ((await me())?.inChat ? session.current.resume(loadPrefs()) : search())} />;
-  }
-  if (screen === "talk" && chat.problem === "banned") {
-    const date = new Date(chat.bannedUntil * 1000).toLocaleDateString(lang === "bn" ? "bn-BD" : "en-GB",
-      { day: "numeric", month: "long", year: "numeric" });
-    return <Notice title={t("bannedTitle")} hint={t("bannedHint", { date: num(lang, date) })} action={t("home")} onAction={goHome} />;
   }
   if (screen === "talk" && chat.problem === "stopped") {
     return <Notice title={t("stoppedTitle")} hint={t("stoppedHint")} action={t("home")} onAction={goHome} />;
@@ -140,12 +200,14 @@ export function App() {
     return (
       <Chat key={chat.search} t={t} lang={lang} chat={chat}
         onSend={(text) => session.current.send(text)} onTyping={() => session.current.typingNow()}
-        onNext={() => session.current.next()} onHome={goHome} />
+        onNext={() => session.current.next()} onHome={goHome}
+        onBlock={() => session.current.block()} onReport={(reason, note) => session.current.report(reason, note)} />
     );
   }
   return (
     <Home t={t} online={who?.online ?? 0} busy={busy} message={notice && t(notice)}
       error={offline ? t("err_network") : ""} onStart={start}
-      onLang={() => changeLang(lang === "bn" ? "en" : "bn")} onSettings={() => setScreen("settings")} />
+      onLang={() => changeLang(lang === "bn" ? "en" : "bn")} onSettings={() => setScreen("settings")}
+      onInfo={() => setInfo("menu")} />
   );
 }

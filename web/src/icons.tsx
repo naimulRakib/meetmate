@@ -18,3 +18,6 @@ export const SendIcon = () => <Icon><path d="M12 19V5M6 11l6-6 6 6" /></Icon>;
 export const NextIcon = () => <Icon><path d="M6 6l8 6-8 6zM18 6v12" /></Icon>;
 export const CheckIcon = () => <Icon><path d="M5 12.500l4.500 4.500L19 7.500" /></Icon>;
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.500" /><path d="M12 7.500V12l3 2" /></Icon>;
+export const ShieldIcon = () => <Icon><path d="M12 3l7 3v5c0 5-3 8.500-7 10-4-1.500-7-5-7-10V6z" /></Icon>;
+export const PhoneIcon = () => <Icon><path d="M5 4h4l2 5-2.500 1.500a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z" /></Icon>;
+export const ChevronIcon = () => <Icon><path d="M9 6l6 6-6 6" /></Icon>;
