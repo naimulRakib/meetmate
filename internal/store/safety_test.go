@@ -295,7 +295,7 @@ func TestMigratingPhaseOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if rows(t, s, `PRAGMA user_version`) != 3 || rows(t, s, `SELECT count(*) FROM passes`) != 1 {
+	if rows(t, s, `PRAGMA user_version`) != len(migrations) || rows(t, s, `SELECT count(*) FROM passes`) != 1 {
 		t.Fatal("migration")
 	}
 	backups, _ := filepath.Glob(path + backupSuffix + "*")

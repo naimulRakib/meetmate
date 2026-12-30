@@ -28,6 +28,7 @@ func Open(path string) (*SQLite, error) {
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "secure_delete(1)") // overwrite what is deleted
 	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()+"?"+q.Encode())
 	if err != nil {
 		return nil, err
@@ -79,7 +80,20 @@ func (s *SQLite) migrate(now time.Time) error {
 			return err
 		}
 	}
-	return nil
+	if tables > 0 && done < erasedSince {
+		// Older versions left deleted text in the file's free pages.
+		if _, err := s.db.Exec(`VACUUM`); err != nil {
+			return fmt.Errorf("erase old deletions: %w", err)
+		}
+	}
+	return s.emptyLog(context.Background())
+}
+
+// emptyLog moves the write-ahead log into the database and truncates it: the log
+// can still hold a page as it was before a deletion.
+func (s *SQLite) emptyLog(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
 }
 
 func (s *SQLite) Close() error { return s.db.Close() }

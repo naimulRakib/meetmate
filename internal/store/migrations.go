@@ -2,7 +2,10 @@ package store
 
 // Migrations run in order, each once; PRAGMA user_version counts them. Never
 // edit one that has shipped: add a new one.
-var migrations = []string{schema1, schema2, schema3}
+var migrations = []string{schema1, schema2, schema3, schema4}
+
+// erasedSince is the version from which deletions overwrite their data.
+const erasedSince = 4
 
 // Phase 1.
 const schema1 = `
@@ -123,3 +126,7 @@ ALTER TABLE blocks ADD COLUMN by_low INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE blocks ADD COLUMN by_high INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE passes ADD COLUMN kept_until INTEGER;
 `
+
+// No new columns: reaching version 4 makes migrate rebuild the file once, which
+// erases what earlier versions deleted.
+const schema4 = `SELECT 1;`

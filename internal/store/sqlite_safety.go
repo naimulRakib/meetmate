@@ -306,6 +306,9 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if err := s.emptyLog(ctx); err != nil {
+		return err
+	}
 	// Backups hold the same data, so they do not live for ever either.
 	files, _ := os.ReadDir(filepath.Dir(s.path))
 	for _, f := range files {
