@@ -19,8 +19,8 @@ const words = {
 
 async function run(width, height, lang) {
   const w = words[lang];
-  async function open() {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
+  async function open(options = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, ...options });
     await context.addInitScript((l) => location.protocol.startsWith("http") && localStorage.setItem("lang", l), lang);
     const page = await context.newPage();
     page.on("pageerror", (e) => problems.push(`${width} ${lang}: page error ${e.message}`));
@@ -143,7 +143,8 @@ async function run(width, height, lang) {
   await shot(c.page, "waiting-ask", 10_800);
 
   // The online line needs 100 people, so only this one answer is faked.
-  const d = await open();
+  // In WebKit a service worker would hide the request from the test.
+  const d = await open({ serviceWorkers: "block" });
   await d.page.route("**/api/me", (r) => r.fulfill({ json: { verified: false, online: 132 } }));
   await d.page.reload();
   await d.page.locator(".online").waitFor();

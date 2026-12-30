@@ -9,8 +9,8 @@ let steps = 0;
 const ok = (s) => console.log(`ok ${++steps} - ${s}`);
 
 /** A phone-sized user whose WebSocket we can cut. */
-async function user(name) {
-  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true });
+async function user(name, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, ...options });
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`${name}: ${e.message}`));
   const net = { down: false, cut: null };
@@ -149,7 +149,7 @@ try {
   assert.equal(await a.page.getByRole("textbox").count(), 0);
   ok("after Next both are searching, and are not matched with each other again");
 
-  const [c, d] = [await user("C"), await user("D")];
+  const [c, d] = [await user("C", { serviceWorkers: "block" }), await user("D")];
   await a.press("বাতিল করো");
   await b.press("বাতিল করো");
   await verify(c, "carol@du.ac.bd");
@@ -162,6 +162,7 @@ try {
 
   await d.press("বাতিল করো");
   await c.context.clearCookies();
+  // In WebKit a service worker would hide this request from the test.
   await c.page.route("**/api/otp/request", (r) => r.fulfill({ status: 400, json: { error: "something_new" } }));
   await c.page.reload();
   await c.press("Chat শুরু করো");
