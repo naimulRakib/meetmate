@@ -6,7 +6,7 @@
 # English
 (?:^| )(?:i am|im|i m) (?:only |just )?{age}{end}
 (?:^| )(?:i am|im|i m) (?:only |just )?{age} (?:years?|yrs?|yo|y o)(?: old)?(?: |$)
-(?:^| )(?:i am|im|i m) (?:only |just )?{age} (?:btw|only)(?: |$)
+(?:^| )(?:i am|im|i m) (?:only |just )?{age} (?:btw|only|for real|fr|and (?:i|im|you|u|looking))(?: |$)
 (?:^| )my age is (?:only )?{age}(?: |$)
 (?:^| )(?:i am|im|i m) (?:in|a student of) (?:class|grade) (?:[1-9]|10)(?: |$)
 

@@ -35,15 +35,18 @@ func sentence(text string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// saysUnderage looks for a statement that the writer is under 18. Phrases about
+// another time ("when I was 16", "15 years ago") are cut out first, and excuse
+// nothing else in the message.
 func (l *lists) saysUnderage(text string) bool {
 	s := sentence(text)
-	match := func(list []*regexp.Regexp) bool {
-		for _, re := range list {
-			if re.MatchString(s) {
-				return true
-			}
-		}
-		return false
+	for _, re := range l.except {
+		s = re.ReplaceAllString(s, " ~ ")
 	}
-	return match(l.underage) && !match(l.except)
+	for _, re := range l.underage {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
 }

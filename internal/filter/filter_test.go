@@ -53,11 +53,19 @@ func TestUnderage(t *testing.T) {
 		"amar boyos 17", "amar age 16", "ami 15 bochor er", "ami class nine e pori",
 		"আমার বয়স ১৭", "আমার বয়স ১৬ বছর", "আমি ১৫ বছরের", "আমি ক্লাস নাইনে পড়ি", "আমি ক্লাস ১০ এ পড়ি",
 		"hello, i am 17, you?", "i a\u200bm 16",
+		// Ordinary words elsewhere in the message excuse nothing.
+		"im 16, looking for friends", "I'm 16. when are you free?", "when are you free? im 16", "im sixteen for real",
+		"i am 15 years old and i was bored", "it was fun, i am 16", "im 16 and you?",
+		"amar boyos 16, dhaka theke", "ami 16 bochor, ctg theke bolchi", "age bolo, amar boyos 15",
+		"আমার বয়স ১৬, ঢাকা থেকে বলছি", "আমি ১৫ বছর, তোমার আগে কেউ নেই", "আমার বয়স ১৭। তুমি যখন free হও বলো",
 	)
 	check(t, f, Clean,
 		"I am 21", "i am 18", "I'm 17 minutes late", "i am 16 batch", "when I was 16", "I was 15 then",
 		"my brother is 15 years old", "I have 12 books", "im 10/10 sure", "I'm in class right now",
 		"ami 17 tarikh e ashbo", "amar boyos 22", "ami 15 bochor dhore dhakay", "amar boyos jokhon 16 chilo",
+		"when i am 16 again", "when I'm 17, haha", "jokhon amar boyos 16 chilo", "amar boyos 16 chilo tokhon", "ami 16 bochor age eshechi",
+		"ami 12 bochor theke dhakay", "যখন আমার বয়স ১৬ ছিল", "আমার বয়স ১৬ ছিল তখন", "আমি ১২ বছর আগে এসেছি", "আমি ১৩ বছর থেকে ঢাকায়",
+		"i am 15 years ago person", "i am 16 km away",
 		"আমার বয়স ২২", "আমার ভাইয়ের বয়স ১৫", "আমি ১৫ বছর ধরে ঢাকায়", "আমার বয়স যখন ১৬ ছিল", "আমি ১৭ তারিখে আসব", "আমি ১৭ ব্যাচ",
 	)
 }
