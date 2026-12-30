@@ -106,7 +106,8 @@ func (s *SQLite) SavePass(ctx context.Context, emailHMAC []byte, campusID int64,
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
 		INSERT INTO passes (email_hmac, campus_id, verified_until) VALUES (?, ?, ?)
-		ON CONFLICT(email_hmac) DO UPDATE SET campus_id = excluded.campus_id, verified_until = excluded.verified_until
+		ON CONFLICT(email_hmac) DO UPDATE SET campus_id = excluded.campus_id, verified_until = excluded.verified_until,
+			kept_until = NULL
 		RETURNING id`, emailHMAC, campusID, until.Unix()).Scan(&id)
 	return id, err
 }
@@ -153,9 +154,15 @@ func (s *SQLite) Blocked(ctx context.Context, passID int64) ([]int64, error) {
 	return ids, rows.Err()
 }
 
-func (s *SQLite) AddBlock(ctx context.Context, a, b int64) error {
-	// Nothing is added if either side has deleted itself.
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO blocks (low_id, high_id)
-		SELECT ?1, ?2 WHERE (SELECT count(*) FROM passes WHERE id IN (?1, ?2)) = 2`, min(a, b), max(a, b))
+// insertBlock records that by blocked other. Nothing is added if either side is
+// gone altogether.
+const insertBlock = `INSERT INTO blocks (low_id, high_id, by_low, by_high)
+	SELECT min(?1, ?2), max(?1, ?2), ?1 < ?2, ?1 > ?2
+	WHERE (SELECT count(*) FROM passes WHERE id IN (?1, ?2)) = 2
+	ON CONFLICT(low_id, high_id) DO UPDATE SET
+		by_low = max(by_low, excluded.by_low), by_high = max(by_high, excluded.by_high)`
+
+func (s *SQLite) AddBlock(ctx context.Context, by, other int64) error {
+	_, err := s.db.ExecContext(ctx, insertBlock, by, other)
 	return err
 }

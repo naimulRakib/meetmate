@@ -110,6 +110,9 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 	if !suspended.IsZero() {
 		s.hub.Restrict(peer, suspended)
 	}
+	if store.Urgent(f.Reason) {
+		s.hub.Alert()
+	}
 	s.stat(r, "reports")
 	send(w, http.StatusOK, reply{})
 }

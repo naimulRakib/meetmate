@@ -1,7 +1,19 @@
 import type { ComponentChildren } from "preact";
 import { interests, type Lang, type T } from "./i18n";
 import { BackIcon } from "./icons";
+import type { Operator } from "./api";
 import type { Prefs, Scope } from "./prefs";
+
+/** The line under Home, the info menu and Settings. */
+export function Footer({ t, operator }: { t: T; operator?: Operator }) {
+  return (
+    <footer class="footer">
+      <p>{t("notOfficial")}</p>
+      {operator?.name && <p>{t("operatorBy", { name: operator.name })}</p>}
+      {operator?.email && <p>{t("operatorContact")} <a href={`mailto:${operator.email}`}>{operator.email}</a></p>}
+    </footer>
+  );
+}
 
 export function TopBar({ t, onBack, children }: { t: T; onBack: () => void; children?: ComponentChildren }) {
   return (

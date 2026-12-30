@@ -54,7 +54,7 @@ func TestSessionsBlocksAndDelete(t *testing.T) {
 	if _, err := s.SessionPass(ctx, []byte("ta"), now.Add(2*time.Hour)); !errors.Is(err, ErrNotFound) {
 		t.Fatal("expired session accepted")
 	}
-	s.AddBlock(ctx, b, a)
+	s.AddBlock(ctx, b, a) // b made it
 	for _, id := range []int64{a, b} {
 		if got, _ := s.Blocked(ctx, id); len(got) != 1 {
 			t.Fatal("block must count both ways", got)
@@ -69,9 +69,11 @@ func TestSessionsBlocksAndDelete(t *testing.T) {
 	if err := s.DeleteData(ctx, b, now); err != nil {
 		t.Fatal(err)
 	}
+	// a was remembered for b's block, until b took it with them.
 	if rows(t, s, `SELECT count(*) FROM sessions`) != 0 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
 		t.Fatal("sessions or blocks left behind")
 	}
+	s.Cleanup(ctx, now)
 	if rows(t, s, `SELECT count(*) FROM passes`) != 1 ||
 		rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL AND banned_until IS NOT NULL`) != 1 {
 		t.Fatal("ban remnant wrong")

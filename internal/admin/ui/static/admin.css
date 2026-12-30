@@ -37,3 +37,5 @@ button.danger { color: var(--red); border-color: var(--red); }
 main:has(.login) > .error { max-width: 320px; margin: 8vh auto -8vh; }
 .inline { display: flex; gap: 8px; flex-wrap: wrap; }
 .login { max-width: 320px; margin: 10vh auto; display: flex; flex-direction: column; gap: 10px; }
+.bar { margin: 0; padding: 10px 24px; background: #fff; border-bottom: 2px solid currentColor; font-weight: 600; }
+[hidden] { display: none !important; }

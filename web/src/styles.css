@@ -297,3 +297,7 @@ a.btn-primary, a.btn-secondary { display: flex; align-items: center; justify-con
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.footer p { overflow-wrap: anywhere; }
+.footer a { display: inline-block; min-height: 48px; line-height: 48px; color: var(--green); }
+.confirm { max-height: calc(var(--app-h) - 32px); overflow-y: auto; }
+.prose a { display: inline-block; min-height: 48px; line-height: 48px; color: var(--green); }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"meetmate/internal/campus"
 	"meetmate/internal/chat"
 	"meetmate/internal/config"
 	"meetmate/internal/store"
@@ -88,7 +89,8 @@ func (e *env) verify(email string) string {
 	if status != 200 {
 		e.t.Fatal("request code", status, body)
 	}
-	code := e.mail.codes[strings.ToLower(email)]
+	to, _, _ := campus.Parse(email) // where the code really goes
+	code := e.mail.codes[to]
 	status, body, res := e.call("POST", "/api/otp/verify", "", e.url, `{"email":"`+email+`","code":"`+code+`"}`)
 	if status != 200 {
 		e.t.Fatal("verify", status, body)

@@ -3,7 +3,8 @@
 Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
 নাম নেই, ক্যাম্পাস আছে। This is not an official app of any university.
 
-Built so far: chat (phase 1) and safety (phase 2). Nothing is deployed.
+Built so far: chat (phase 1), safety (phase 2), and closing safety gaps plus a load
+test (phase 3). Nothing is deployed.
 
 ## You need
 
@@ -61,8 +62,29 @@ It asks twice for at least 12 characters and writes only an Argon2id hash to
 change the password; a restart also signs every admin out.
 
 Queue: `J`/`K` move, `Enter` opens. Access keys (`Alt`/`Ctrl+Option` + key):
-`Q` queue, `A` appeals, `C` campuses, `T` totals, `L` audit log. Reports appear
-when you reload.
+`Q` queue, `A` appeals, `C` campuses, `T` totals, `L` audit log.
+
+The page updates by itself and shows the open count in the tab title. Press
+**Turn on sound and notifications** once to be alerted to threats and under-18
+reports. Keep a tab open: nothing alerts you when no admin page is open (the
+server only prints a line in its terminal). After a reload a browser may stay
+silent until you click the page.
+
+Each decision closes only the report you opened. An under-18 hold ends only with
+**End the under-18 hold** or an accepted appeal.
+
+## Opening hours and who runs it
+
+In `.env`, then restart:
+
+    OPEN_HOURS=21:00-23:00
+    OPEN_TIMEZONE=Asia/Dhaka
+    OPERATOR_NAME=
+    CONTACT_EMAIL=
+
+Leave `OPEN_HOURS` empty to stay open all day. A window may cross midnight. Fill
+in the operator's real name and contact; they appear in the footer and legal
+pages, and the server will not start outside dev mode without them.
 
 Leave `ADMIN_ADDR` on `127.0.0.1`. The server does not stop you changing it, and
 the pages have no TLS.
@@ -123,6 +145,8 @@ Not built or tried yet. These are the settings that change, all in `.env`:
 | `FILTER_DIR` | `./config/filter` | where your word lists live |
 | `ADMIN_ADDR` | `127.0.0.1:8081` | the same; reach it through an SSH tunnel |
 | `ADMIN_PASSWORD_HASH` | set by the tool | a new, strong password |
+| `OPERATOR_NAME`, `CONTACT_EMAIL` | optional | required |
+| `OPEN_HOURS`, `OPEN_TIMEZONE` | empty | as you choose |
 
 Without `MEETMATE_DEV=1` the server refuses to start unless there is a key, a mail
 sender and an `https` origin. It speaks plain HTTP, so a reverse proxy must add
@@ -141,6 +165,8 @@ TLS and pass WebSocket upgrades for `/ws`. Raise the open-file limit
     internal/chat     rooms over WebSocket
     internal/web      API and static files
     internal/admin    admin pages, on their own port
+    internal/hours    opening hours
+    internal/alert    outside alerts for urgent reports
     tools/admin-password  sets the admin password
     config/           word lists and emergency numbers
     web/              Preact app

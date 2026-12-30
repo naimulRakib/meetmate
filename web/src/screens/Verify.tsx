@@ -95,7 +95,8 @@ export function Verify({ t, onBack, onDone, onRules }: {
       <TopBar t={t} onBack={() => { setStep("mail"); setError(null); }} />
       <div class="page-body">
         <h1><label for="code">{t("codeTitle")}</label></h1>
-        <p class="quiet">{t("codeSentTo", { email: email.trim().toLowerCase() })}</p>
+        {/* The server drops a "+alias", so show where the code really went. */}
+        <p class="quiet">{t("codeSentTo", { email: email.trim().toLowerCase().replace(/\+[^@]*@/, "@") })}</p>
         <input id="code" class="field code" type="text" inputMode="numeric" autocomplete="one-time-code"
           aria-label={t("codeLabel")} aria-describedby="problem" aria-invalid={!!error} value={code} readOnly={busy}
           onInput={(e) => {

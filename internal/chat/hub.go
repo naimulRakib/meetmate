@@ -14,7 +14,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"meetmate/internal/alert"
 	"meetmate/internal/filter"
+	"meetmate/internal/hours"
 	"meetmate/internal/match"
 	"meetmate/internal/store"
 )
@@ -23,6 +25,7 @@ const (
 	historySize = 50
 	holdFor     = 30 * time.Second
 	lingerFor   = 2 * time.Minute         // an ended chat can still be reported
+	graceFor    = 10 * time.Minute        // how long open chats go on after closing time
 	typingGap   = 2500 * time.Millisecond // clients send at most every 3 s
 	Icebreakers = 8                       // the page holds the texts
 )
@@ -50,6 +53,7 @@ type out struct {
 	Reason     string  `json:"reason,omitempty"`
 	Code       string  `json:"code,omitempty"`
 	Hidden     bool    `json:"hidden,omitempty"`
+	Until      int64   `json:"until,omitempty"` // when a closing chat ends
 }
 
 var (
@@ -136,6 +140,10 @@ type user struct {
 type Hub struct {
 	Hold   time.Duration // how long a room waits for a dropped user
 	Linger time.Duration // how long an ended chat stays reportable
+	Grace  time.Duration // how long chats go on after closing time
+	Hours  hours.Hours   // when matching is allowed; set before serving
+	Clock  func() time.Time
+	Alerts alert.Notifier // may be nil
 
 	store   store.Store
 	filter  *filter.Filter
@@ -149,16 +157,89 @@ type Hub struct {
 	banned  map[int64]time.Time // closes the gap between a ban and a join
 	closing bool
 	drained chan struct{}
+
+	night     bool      // outside opening hours, as last seen by CheckHours
+	closingAt time.Time // when chats open at closing time will end
 }
 
 func NewHub(s store.Store, f *filter.Filter) *Hub {
-	h := &Hub{Hold: holdFor, Linger: lingerFor, store: s, filter: f, byID: map[string]*room{}, banned: map[int64]time.Time{}, matcher: match.New(), users: map[int64]*user{}, drained: make(chan struct{})}
+	h := &Hub{Hold: holdFor, Linger: lingerFor, Grace: graceFor, Clock: time.Now, store: s, filter: f, byID: map[string]*room{}, banned: map[int64]time.Time{}, matcher: match.New(), users: map[int64]*user{}, drained: make(chan struct{})}
 	go func() {
 		for m := range h.matcher.Matches() {
 			h.matched(m)
 		}
 	}()
 	return h
+}
+
+// Closed reports whether it is outside opening hours, and when they start again.
+func (h *Hub) Closed() (opens time.Time, closed bool) {
+	now := h.Clock()
+	if h.Hours.Open(now) {
+		return time.Time{}, false
+	}
+	return h.Hours.NextOpen(now), true
+}
+
+// CheckHours acts on opening and closing time; call it every second. At closing
+// time nobody new is matched, open chats are warned, and they end after Grace.
+// Matching is refused by the clock itself, whether or not this has run yet.
+func (h *Hub) CheckHours() {
+	now := h.Clock()
+	open := h.Hours.Open(now)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if open != h.night {
+		return // nothing changed
+	}
+	h.night = !open
+	if open {
+		h.closingAt = time.Time{}
+		for _, u := range h.users {
+			if u.room != nil && u.conn != nil {
+				u.conn.send(out{T: "open"})
+			}
+		}
+		return
+	}
+	at := time.Now().Add(h.Grace)
+	h.closingAt = at
+	for _, u := range h.users {
+		if u.ticket != 0 {
+			h.stopWaiting(u)
+			if u.conn != nil {
+				u.conn.send(out{T: "error", Code: "closed"})
+			}
+		} else if u.room != nil && u.conn != nil {
+			u.conn.send(out{T: "closing", Until: at.Unix()})
+		}
+	}
+	time.AfterFunc(h.Grace, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if !h.closingAt.Equal(at) {
+			return // opened again in the meantime
+		}
+		h.closingAt = time.Time{}
+		for _, r := range h.byID {
+			if r.users[0] != nil {
+				h.end(r, nil, "closed")
+			}
+		}
+	})
+}
+
+// Alert sends the outside alert for an urgent report, without keeping anyone
+// waiting.
+func (h *Hub) Alert() {
+	if h.Alerts == nil {
+		return
+	}
+	go func() {
+		if err := h.Alerts.UrgentReportWaiting(context.Background()); err != nil {
+			log.Printf("alert: %v", err)
+		}
+	}()
 }
 
 // Online counts connected people.
@@ -236,6 +317,9 @@ func (h *Hub) attach(c *conn, pass int64) {
 		}
 	}
 	c.send(ready)
+	if u.room != nil && !h.closingAt.IsZero() {
+		c.send(out{T: "closing", Until: h.closingAt.Unix()})
+	}
 	if h.closing {
 		c.send(out{T: "shutdown"})
 	}
@@ -264,7 +348,7 @@ func (h *Hub) detach(c *conn, pass int64) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if u.room == r && u.hold == hold {
-			h.end(r, u)
+			h.end(r, u, "left")
 		}
 	})
 	u.hold = hold
@@ -323,6 +407,10 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	case h.closing:
 		c.send(out{T: "error", Code: "shutting_down"})
 		return
+	case !h.Hours.Open(h.Clock()):
+		h.stopWaiting(u)
+		c.send(out{T: "error", Code: "closed"})
+		return
 	case u.ticket != 0 && !h.matcher.Leave(pass):
 		return // already matched; the room is on its way
 	}
@@ -362,7 +450,8 @@ func (h *Hub) open(m match.Match) (waits []time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var users [2]*user
-	ok := !h.closing
+	open := h.Hours.Open(h.Clock())
+	ok := !h.closing && open
 	for i, s := range [2]match.Seeker{m.A, m.B} {
 		if u := h.users[s.Pass]; u != nil && u.ticket == s.Ticket {
 			users[i] = u
@@ -370,10 +459,17 @@ func (h *Hub) open(m match.Match) (waits []time.Duration) {
 			ok = false
 		}
 	}
-	if !ok { // someone cancelled or left in the meantime
+	if !ok { // someone cancelled or left in the meantime, or time is up
 		h.matcher.Abort(m.A.Pass, m.B.Pass)
 		for _, u := range users {
-			if u != nil && !h.closing {
+			switch {
+			case u == nil || h.closing:
+			case !open:
+				u.ticket = 0
+				if u.conn != nil {
+					u.conn.send(out{T: "error", Code: "closed"})
+				}
+			default:
 				h.matcher.Join(u.seeker)
 			}
 		}
@@ -438,7 +534,7 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 		if reason != "empty" && reason != "long" {
 			switch level {
 			case filter.Underage: // never delivered, and the chat is over
-				h.end(r, u)
+				h.end(r, u, "left")
 				return true
 			case filter.Severe:
 				reason = "severe"
@@ -466,7 +562,7 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 			}
 		}
 	case "next":
-		h.end(r, u)
+		h.end(r, u, "left")
 	}
 	return false
 }
@@ -479,15 +575,17 @@ func (h *Hub) underage(c *conn, pass int64) {
 		log.Printf("underage event: %v", err)
 	}
 	if held {
+		h.Alert()
 		h.Restrict(pass, store.Forever)
 		return
 	}
 	c.send(out{T: "underage"})
 }
 
-// end closes a chat that leaver walked out of. Its messages stay in memory for
-// Linger, so it can still be reported. Call with mu held.
-func (h *Hub) end(r *room, leaver *user) {
+// end closes a chat that leaver walked out of, or with no leaver, one that was
+// closed for why. Its messages stay in memory for Linger, so it can still be
+// reported. Call with mu held.
+func (h *Hub) end(r *room, leaver *user, why string) {
 	for _, u := range r.users {
 		if u.hold != nil {
 			u.hold.Stop()
@@ -497,7 +595,7 @@ func (h *Hub) end(r *room, leaver *user) {
 		if u.conn == nil {
 			delete(h.users, u.pass)
 		} else if u != leaver {
-			u.conn.send(out{T: "ended", Reason: "left", Room: r.id})
+			u.conn.send(out{T: "ended", Reason: why, Room: r.id})
 		}
 	}
 	h.matcher.Release(r.passes[0], r.passes[1])
@@ -575,7 +673,7 @@ func (h *Hub) Leave(pass int64, roomID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if u := h.users[pass]; u != nil && u.room != nil && u.room.id == roomID {
-		h.end(u.room, u)
+		h.end(u.room, u, "left")
 	}
 }
 
@@ -611,7 +709,7 @@ func (h *Hub) drop(pass int64, last out) {
 	}
 	h.stopWaiting(u)
 	if u.room != nil {
-		h.end(u.room, u)
+		h.end(u.room, u, "left")
 	}
 	if u.conn != nil {
 		u.conn.send(last)

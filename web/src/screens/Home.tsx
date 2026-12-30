@@ -1,9 +1,11 @@
 import { Card } from "../Card";
+import type { Operator } from "../api";
 import { SettingsIcon, ShieldIcon } from "../icons";
+import { Footer } from "../parts";
 import type { T } from "../i18n";
 
-export function Home({ t, online, busy, message, error, onStart, onLang, onSettings, onInfo }: {
-  t: T; online: number; busy: boolean; message: string; error: string;
+export function Home({ t, online, closed, verified, operator, busy, message, error, onStart, onLang, onSettings, onInfo }: {
+  t: T; online: number; closed: string; verified: boolean; operator?: Operator; busy: boolean; message: string; error: string;
   onStart: () => void; onLang: () => void; onSettings: () => void; onInfo: () => void;
 }) {
   return (
@@ -21,15 +23,20 @@ export function Home({ t, online, busy, message, error, onStart, onLang, onSetti
         <div class="actions">
           {message && <p role="status">{message}</p>}
           {error && <p class="error" role="alert">{error}</p>}
-          <p class="lead">{t("homeLine")}</p>
-          <button class="btn-primary" onClick={onStart} disabled={busy}>{busy ? t("wait") : t("start")}</button>
-          {online >= 100 && (
+          {closed
+            ? <p class="lead" role="status"><strong>{t("closedTitle")}</strong><br /> {t("closedUntil", { time: closed })}</p>
+            : <p class="lead">{t("homeLine")}</p>}
+          {/* A first visit can still verify while closed. */}
+          <button class="btn-primary" onClick={onStart} disabled={busy || (!!closed && verified)}>
+            {busy ? t("wait") : closed && verified ? t("closedTitle") : t("start")}
+          </button>
+          {!closed && online >= 100 && (
             <p class="online"><span class="dot" />{t("online", { n: online })}</p>
           )}
         </div>
       </div>
 
-      <footer class="footer">{t("notOfficial")}</footer>
+      <Footer t={t} operator={operator} />
     </main>
   );
 }

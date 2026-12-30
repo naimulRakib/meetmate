@@ -20,9 +20,17 @@ func TestProductionRules(t *testing.T) {
 			t.Errorf("%s: must refuse to start", name)
 		}
 	}
-	prod, err := From(func(k string) string {
-		return map[string]string{"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "https://x.example/"}[k]
-	})
+	full := map[string]string{"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "https://x.example/",
+		"OPERATOR_NAME": "An Operator", "CONTACT_EMAIL": "help@x.example"}
+	for _, name := range []string{"OPERATOR_NAME", "CONTACT_EMAIL"} {
+		kept := full[name]
+		full[name] = " "
+		if load(full) == nil {
+			t.Error("must refuse to start without", name)
+		}
+		full[name] = kept
+	}
+	prod, err := From(func(k string) string { return full[k] })
 	if err != nil || len(prod.AllowedOrigins()) != 1 || !prod.AllowedOrigins()["https://x.example"] {
 		t.Error("production allows only APP_ORIGIN", prod.AllowedOrigins(), err)
 	}

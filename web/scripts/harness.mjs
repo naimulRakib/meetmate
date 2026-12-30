@@ -9,7 +9,7 @@ const root = resolve(fileURLToPath(import.meta.url), "../../..");
 
 export const ADMIN_PASSWORD = "browser-test-password";
 
-export async function startServer(port) {
+export async function startServer(port, extra = {}) {
   const dir = mkdtempSync(join(tmpdir(), "meetmate-"));
   const bin = join(dir, process.platform === "win32" ? "server.exe" : "server");
   execFileSync("go", ["build", "-o", bin, "./cmd/meetmate"], { cwd: root, stdio: "inherit" });
@@ -22,6 +22,8 @@ export async function startServer(port) {
       ...process.env, MEETMATE_DEV: "1", EMAIL_HMAC_KEY: "browser-test-key-".repeat(3),
       LISTEN_ADDR: `127.0.0.1:${port}`, DB_PATH: join(dir, "test.db"), APP_ORIGIN: "", SMTP_HOST: "", ADMIN_ADDR: `127.0.0.1:${port + 100}`, ADMIN_PASSWORD_HASH: hash,
       FILTER_DIR: join(root, "config", "filter"),
+      // Set even when empty, so the owner's own .env cannot change a test.
+      OPEN_HOURS: "", OPEN_TIMEZONE: "", OPERATOR_NAME: "", CONTACT_EMAIL: "", ...extra,
     },
   });
   const codes = [];
@@ -48,7 +50,14 @@ export async function startServer(port) {
       return codes.shift();
     },
     async stop() {
-      await new Promise((done) => { child.removeAllListeners("exit"); child.on("exit", done); child.kill("SIGINT"); setTimeout(() => child.kill("SIGKILL"), 4000); });
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise((done) => {
+          child.removeAllListeners("exit");
+          child.on("exit", done);
+          child.kill("SIGINT");
+          setTimeout(() => child.kill("SIGKILL"), 4000).unref();
+        });
+      }
       rmSync(dir, { recursive: true, force: true });
     },
   };

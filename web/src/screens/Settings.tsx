@@ -1,12 +1,12 @@
 import { useRef, useState } from "preact/hooks";
-import { deleteData } from "../api";
+import { deleteData, type Operator } from "../api";
 import type { Key, Lang, T } from "../i18n";
-import { PrefsFields, TopBar } from "../parts";
+import { Footer, PrefsFields, TopBar } from "../parts";
 import type { Prefs } from "../prefs";
 import { InfoLinks, type InfoPage } from "./Info";
 
-export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
-  t: T; lang: Lang; verified: boolean; prefs: Prefs; onPrefs: (p: Prefs) => void;
+export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
+  t: T; lang: Lang; operator?: Operator; verified: boolean; prefs: Prefs; onPrefs: (p: Prefs) => void;
   onLang: (l: Lang) => void; onBack: () => void; onDeleted: (banned: boolean) => void; onInfo: (p: InfoPage) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -49,7 +49,7 @@ export function Settings({ t, lang, verified, prefs, onPrefs, onLang, onBack, on
           <h2>{t("info")}</h2>
           <InfoLinks t={t} onOpen={onInfo} />
         </section>
-        <p class="footer">{t("notOfficial")}</p>
+        <Footer t={t} operator={operator} />
       </div>
       <div class="actions"><button class="btn-primary" onClick={onBack}>{t("done")}</button></div>
 

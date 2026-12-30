@@ -19,8 +19,11 @@
       <a href="/stats" accesskey="t" {{if eq .Nav "stats"}}aria-current="page"{{end}}>Daily totals</a>
       <a href="/audit" accesskey="l" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Audit log</a>
     </nav>
+    <button type="button" id="alerts" hidden>Turn on sound and notifications</button>
     <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Sign out</button></form>
   </header>
+  <p id="connection" class="bar error" role="alert" hidden></p>
+  <p id="sound-blocked" class="bar" role="status" hidden>The browser is keeping this page silent. Click anywhere on it to allow the alert sound.</p>
   {{end}}
   <main id="main">
     {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}

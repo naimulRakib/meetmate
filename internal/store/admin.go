@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -28,7 +29,10 @@ type ReportDetail struct {
 	Campus      string
 	Earlier     int // other reports about the same pass
 	History     []Action
-	BannedUntil time.Time // zero when not banned
+	BannedUntil time.Time   // zero when not banned
+	Others      []QueueItem // other open reports about the same pass
+	Held        bool        // an under-18 hold stands
+	HoldReport  bool        // this report is the one the system opened for it
 }
 
 type AppealItem struct {
@@ -66,7 +70,12 @@ const (
 	Ban30d    = "ban30d"
 	BanAlways = "permanent"
 	Lift      = "lift"
+	CloseOnly = "close"   // dealt with already; nothing changes
+	Release   = "release" // end an under-18 hold, and only that way
 )
+
+// ErrHeld refuses a step that would leave a held pass with nothing to review.
+var ErrHeld = errors.New("an under-18 hold needs its own decision: end the hold, or ban permanently")
 
 // Outcome says what the running server must do after a decision.
 type Outcome struct {

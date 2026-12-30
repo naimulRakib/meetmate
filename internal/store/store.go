@@ -44,9 +44,12 @@ type Store interface {
 	SessionPass(ctx context.Context, tokenHash []byte, now time.Time) (Pass, error)
 	// Blocked lists every pass blocked by, or blocking, passID.
 	Blocked(ctx context.Context, passID int64) ([]int64, error)
-	AddBlock(ctx context.Context, a, b int64) error
-	// DeleteData removes the pass, its sessions and blocks. An active ban or an
-	// open report about the pass keeps the email key and campus until it is over.
+	AddBlock(ctx context.Context, by, other int64) error
+	// DeleteData removes sessions, events and the blocks this pass made. Blocks
+	// others made against it, and its warnings and bans, stay with the email key
+	// and campus for KeepHistory, and come back if the address verifies again. An
+	// active ban or an open report keeps the pass until it is over. With none of
+	// these, nothing is left.
 	DeleteData(ctx context.Context, passID int64, now time.Time) error
 	// Cleanup applies the retention rules.
 	Cleanup(ctx context.Context, now time.Time) error

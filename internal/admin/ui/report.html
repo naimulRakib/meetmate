@@ -2,6 +2,8 @@
 {{define "body"}}
 {{$d := .Data}}
 <h1>Report {{$d.ID}}: {{reason $d.Reason}}</h1>
+{{if .Notice}}<p class="notice" role="status">Done: {{step .Notice}}.{{if $d.Others}} Other reports about this pass are still open.{{end}}</p>{{end}}
+{{if $d.Held}}<p class="notice late">This person is held for being under 18. Only “End the under-18 hold” or an accepted appeal releases them.</p>{{end}}
 <p>{{if eq $d.Status "open"}}Waiting {{waited $d.Created}}{{if overdue $d.Created}} <strong class="late">Over 12 h</strong>{{end}}{{else}}Already {{$d.Status}}{{end}}, sent {{when $d.Created}}.</p>
 <dl>
   <dt>Reported pass</dt><dd>{{if $d.Pass}}{{$d.Pass}}{{if $d.Campus}} ({{$d.Campus}}){{end}}{{else}}deleted{{end}}</dd>
@@ -9,6 +11,14 @@
   <dt>Other reports about this pass</dt><dd>{{$d.Earlier}}</dd>
   <dt>Note</dt><dd class="text">{{if $d.Note}}{{$d.Note}}{{else}}none{{end}}</dd>
 </dl>
+
+{{if $d.Others}}
+<h2>Other open reports about this pass</h2>
+<p class="hint">They stay open until you decide each one.</p>
+<ul>{{range $d.Others}}
+  <li{{if urgent .Reason}} class="late"{{end}}><a href="/reports/{{.ID}}">Report {{.ID}}</a>: {{reason .Reason}}, waiting {{waited .Created}}</li>
+{{end}}</ul>
+{{end}}
 
 <h2>Past actions</h2>
 {{if $d.History}}<ul>{{range $d.History}}
@@ -26,15 +36,21 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label for="why">Reason for the audit log</label>
   <input id="why" name="why" required maxlength="500" value="{{reason $d.Reason}}">
-  <p class="hint">A warning or ban closes every open report about this pass. Dismissing the last open one also ends an automatic suspension.</p>
+  <p class="hint">This decides only this report. A ban replaces an automatic suspension and never shortens a ban already given. Dismissing or warning on the last open report also ends an automatic suspension.</p>
   <div class="buttons">
-    <button name="step" value="dismiss" accesskey="d">Dismiss</button>
+    {{if not $d.HoldReport}}
+      {{if eq $d.Status "open"}}
+      <button name="step" value="dismiss" accesskey="d">Dismiss</button>
+      <button name="step" value="close" accesskey="x">Close without action</button>
+      {{end}}
     <button name="step" value="warn" accesskey="w">Warn</button>
     <button name="step" value="ban24h" accesskey="1">Ban 24 hours</button>
     <button name="step" value="ban7d" accesskey="7">Ban 7 days</button>
     <button name="step" value="ban30d" accesskey="3">Ban 30 days</button>
+    {{end}}
     <button name="step" value="permanent" class="danger">Ban permanently</button>
-    {{if not $d.BannedUntil.IsZero}}<button name="step" value="lift">Lift ban</button>{{end}}
+    {{if $d.Held}}<button name="step" value="release">End the under-18 hold</button>{{end}}
+    {{if and (not $d.BannedUntil.IsZero) (not $d.Held)}}<button name="step" value="lift">Lift ban</button>{{end}}
   </div>
 </form>
 {{else}}

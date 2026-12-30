@@ -1,7 +1,7 @@
 # MeetMate
 
 Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
-Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo holds **phases 1 and 2** (2 = safety). Do not deploy. Do not start phase 3.
+Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo holds **phases 1 to 3** (2 = safety, 3 = safety gaps and load test). Do not deploy. Do not start phase 4.
 
 Before adding features, run the existing tests and builds; fix failures and say so first.
 
@@ -61,7 +61,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - **Footer:** "এটি কোনো বিশ্ববিদ্যালয়ের official app নয়।"
 
 ## Verification
-- Lowercase and trim the email. Domain = part after the last "@".
+- Lowercase and trim the email. Domain = part after the last "@". Drop everything from the first "+" in the
+  local part, for every domain, before the pass key and OTP limits; the code goes to that address. Keep dots.
 - Accept `(?:^|\.)([a-z0-9-]+)\.(ac|edu)\.bd$`. Campus id is the registrable part (ugrad.cse.buet.ac.bd -> buet.ac.bd).
 - Also accept, with subdomains: northsouth.edu, aiub.edu, ewubd.edu, aust.edu, sust.edu, juniv.edu, iubat.edu, iut-dhaka.edu.
 - Compare campuses by full id (bu.ac.bd != bu.edu.bd).
@@ -80,8 +81,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - reports(id, reporter_id, reported_id, reason, transcript, status, created_at), partial index on created_at where status = 'open'
 - Matcher respects blocks and banned_until.
 - Use new migrations, never edit old ones. The database is backed up before migrating.
-- "Delete my data" removes pass, sessions, blocks, warnings. With an active ban or an open report keep only
-  what that needs, until the ban ends or the report is reviewed (90 days at most). Say so in the confirmation.
+- Each block records who made it. "Delete my data" removes sessions, events and the blocks that pass made.
+  Blocks made by others against it, and its warnings and bans, stay with the pass key (and campus) for 1 year
+  and return if the same email verifies again. An active ban or open report keeps the pass until it is over
+  (reports 90 days at most). Say this in the confirmation and the privacy policy.
 
 ## Matcher
 - One goroutine owns all matching state; others use channels.
@@ -173,11 +176,28 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Links are matched by scheme, `www.` or a common ending; phone numbers by a Bangladeshi mobile
   pattern, 11+ digits, or `+` and 8+ digits.
 - Screens are plain state, so the browser's back button leaves the app.
-- A warning or ban closes every open report on that pass; an admin ban replaces standing ones.
-  Dismissing the last open report lifts an automatic suspension or hold; "lift" forgives under-18 strikes.
+- A decision closes only the report the admin opened; the page lists the others. A warning lifts no ban.
+  A ban replaces an automatic suspension and never shortens an earlier ban. Dismissing (or warning on) the
+  last open report lifts an automatic 3-reporter suspension, never an under-18 hold.
+- An under-18 hold ends only by "End the under-18 hold", an accepted appeal of it, or becomes permanent on
+  the system's report, which stays open (and is never cleaned up) while the hold is undecided.
 - After 90 days appeal text is blanked but the row stays, so one ban never gets two appeals.
 - Warnings, events and finished bans are kept 1 year, database backups 30 days.
 - Emergency numbers are built into the page, so a change needs a restart (which rebuilds).
 - The safety and legal pages open from a shield button on Home, and from Settings and Verify.
 - Admin is off until a password is set. Admin logins and failed logins are audited.
 - Admin login limit: 5 per address and 20 in total per 15 minutes. Admin sessions live in RAM.
+
+## Phase 3
+- 30-day backups and 90-day appeal text stay; the privacy policy states both, including that deleted data can
+  remain in backups for up to 30 days.
+- The admin page updates within 10 s (server-sent events), counts open reports in the tab title, says when it
+  has lost the server, and for threat and under-18 reports plays a sound and shows a notification if allowed.
+- Outside alerts go through `alert.Notifier`, which takes no arguments: an alert can only say that an urgent
+  report is waiting. Never add message text or user details.
+- `OPEN_HOURS` + `OPEN_TIMEZONE` (default Asia/Dhaka), off by default. Closed: Home says when it opens, the
+  server refuses matching; at closing no new matches, chats are warned and end after 10 minutes. Verify,
+  Settings, reports and appeals keep working.
+- `OPERATOR_NAME` and `CONTACT_EMAIL` show in footers and legal pages; required outside dev mode. Never invent them.
+- pprof only in dev mode and only on 127.0.0.1. The load test uses its own temporary database, never
+  `./data/meetmate.db`, and there is no login bypass in the server.

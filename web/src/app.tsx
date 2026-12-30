@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { me, warningSeen, type Me } from "./api";
-import { translator, type Lang } from "./i18n";
+import { num, translator, type Lang } from "./i18n";
 import { Notice } from "./parts";
 import { loadPrefs, savePrefs, type Prefs } from "./prefs";
 import { Chat } from "./screens/Chat";
@@ -61,6 +61,21 @@ export function App() {
       }
     });
   }, []);
+
+  // While closed, keep asking, so Home opens by itself.
+  useEffect(() => {
+    if (!who?.opensAt) return;
+    const id = setInterval(() => me().then((m) => m && setWho(m)), 30_000);
+    return () => clearInterval(id);
+  }, [who?.opensAt]);
+
+  // Matching was refused because of the hour: say so on Home.
+  useEffect(() => {
+    if (chat.problem !== "closed") return;
+    session.current.stop();
+    setScreen("home");
+    me().then(setWho);
+  }, [chat.problem]);
 
   // A ban or warning closes the chat; show why, in every tab of this browser.
   useEffect(() => {
@@ -129,12 +144,13 @@ export function App() {
     setWho(m);
     if (!m) setOffline(true);
     else if (m.restriction || m.warning) return; // their page takes over
+    else if (m.verified && m.opensAt) return; // Home says when
     else if (m.verified) search(); // one tap for returning users
     else setScreen("verify");
   }
 
   if (info) {
-    return <Info t={t} lang={lang} page={info} onOpen={setInfo}
+    return <Info t={t} lang={lang} operator={who?.operator} page={info} onOpen={setInfo}
       onBack={() => setInfo(info === "menu" || screen !== "home" ? null : "menu")} />;
   }
   if (screen === "verify") {
@@ -142,7 +158,7 @@ export function App() {
       onDone={async () => {
         const m = await me(); // the same mail is the same pass, ban and all
         setWho(m ?? { verified: true });
-        setScreen(m?.restriction || m?.warning ? "home" : "prefs");
+        setScreen(m?.restriction || m?.warning || m?.opensAt ? "home" : "prefs");
       }} />;
   }
   if (screen === "prefs") {
@@ -150,11 +166,11 @@ export function App() {
   }
   if (screen === "settings") {
     return (
-      <Settings t={t} lang={lang} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
+      <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
         onLang={changeLang} onBack={goHome} onInfo={setInfo}
         onDeleted={(banned) => {
           setNotice(banned ? "deletedBanned" : "deleted");
-          setWho({ verified: false });
+          setWho({ ...who, verified: false, restriction: undefined, warning: undefined });
           setScreen("home");
         }} />
     );
@@ -205,7 +221,9 @@ export function App() {
     );
   }
   return (
-    <Home t={t} online={who?.online ?? 0} busy={busy} message={notice && t(notice)}
+    <Home t={t} online={who?.online ?? 0} busy={busy} verified={!!who?.verified} operator={who?.operator}
+      closed={who?.opensAt ? num(lang, new Date(who.opensAt * 1000).toLocaleString(lang === "bn" ? "bn-BD" : "en-GB",
+        { timeZone: who.timeZone, day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" })) : ""} message={notice && t(notice)}
       error={offline ? t("err_network") : ""} onStart={start}
       onLang={() => changeLang(lang === "bn" ? "en" : "bn")} onSettings={() => setScreen("settings")}
       onInfo={() => setInfo("menu")} />

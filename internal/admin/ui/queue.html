@@ -1,7 +1,8 @@
 {{define "title"}}Queue{{end}}
 {{define "body"}}
-<h1>Open reports: {{len .Data}}</h1>
 {{if .Notice}}<p class="notice" role="status">Done: {{step .Notice}}.</p>{{end}}
+<div id="live">
+<h1>Open reports: {{len .Data}}</h1>
 {{if .Data}}
 <p class="hint">J and K move between reports, Enter opens one. Threats and under-18 come first, then suspended passes, then the oldest.</p>
 <table>
@@ -17,5 +18,6 @@
   {{end}}
   </tbody>
 </table>
-{{else}}<p>Nothing to review. New reports appear here when you reload.</p>{{end}}
+{{else}}<p>Nothing to review. New reports appear here by themselves.</p>{{end}}
+</div>
 {{end}}

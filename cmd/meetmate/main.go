@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"meetmate/internal/admin"
+	"meetmate/internal/alert"
 	"meetmate/internal/auth"
 	"meetmate/internal/chat"
 	"meetmate/internal/config"
@@ -51,6 +52,8 @@ func run() error {
 		return err
 	}
 	hub := chat.NewHub(db, words)
+	hub.Hours, hub.Alerts = cfg.Hours, alert.Terminal{Out: os.Stdout}
+	hub.CheckHours()
 	app := web.New(cfg, db, sender, hub)
 
 	listener, err := net.Listen("tcp", cfg.Listen)
@@ -70,6 +73,10 @@ func run() error {
 		fmt.Printf("MeetMate listening on %s for %s\n", cfg.Listen, cfg.Origin)
 	}
 
+	if cfg.Hours.Set() {
+		fmt.Printf("Matching is open %s.\n", cfg.Hours)
+	}
+
 	var adminServer *http.Server
 	if cfg.AdminHash == "" {
 		fmt.Println("Admin is off. To turn it on: go run ./tools/admin-password")
@@ -81,8 +88,10 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("admin: %w", err)
 		}
-		adminServer = &http.Server{Handler: admin.New(cfg, db, hub).Handler(), ReadHeaderTimeout: 10 * time.Second,
+		pages := admin.New(cfg, db, hub)
+		adminServer = &http.Server{Handler: pages.Handler(), ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+		adminServer.RegisterOnShutdown(pages.Close)
 		go func() { failed <- adminServer.Serve(l) }()
 		fmt.Printf("Admin: http://%s\n", l.Addr())
 	}
@@ -99,6 +108,8 @@ func run() error {
 	reload := time.NewTicker(3 * time.Second)
 	defer reload.Stop()
 	broken := ""
+	clock := time.NewTicker(time.Second)
+	defer clock.Stop()
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
@@ -106,6 +117,8 @@ func run() error {
 		select {
 		case <-tick.C:
 			clean()
+		case <-clock.C:
+			hub.CheckHours()
 		case <-reload.C:
 			changed, err := words.Reload()
 			switch {

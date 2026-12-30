@@ -47,10 +47,13 @@ try {
   await a.see("হারামজাদা");
   ok("mild language arrives hidden and opens on tap");
 
+  const admin = await openAdmin(browser, server);
+  await admin.context().grantPermissions(["notifications"], { origin: server.admin });
+  await admin.getByRole("button", { name: "Turn on sound and notifications" }).click();
   await a.press("Safety");
   await a.page.getByRole("button", { name: /^Report করো/ }).click();
   await a.see("শেষ ৫০টা message আমাদের team দেখবে।");
-  await a.page.getByRole("radio", { name: "হয়রানি" }).check();
+  await a.page.getByRole("radio", { name: "হুমকি বা বিপদ" }).check();
   await a.page.locator("#note").fill("বারবার গালি দিচ্ছিল");
   await a.press("Report পাঠাও");
   const reportedAt = Date.now();
@@ -58,13 +61,13 @@ try {
   await b.see("অপরজন চলে গেছে");
   ok("A reports B: A is thanked, B only sees that they left");
 
-  const admin = await openAdmin(browser, server);
-  await admin.getByRole("link", { name: "Report 1" }).waitFor();
+  await admin.getByRole("link", { name: "Report 1" }).waitFor({ timeout: 10_000 });
   const seconds = (Date.now() - reportedAt) / 1000;
-  assert.ok(seconds < 60);
-  ok(`the admin sees the report ${seconds.toFixed(1)} s after it is sent`);
-  await admin.keyboard.press("Enter"); // the first report has focus
-  await admin.getByRole("heading", { name: /Report 1: Harassment/ }).waitFor();
+  assert.equal(await admin.title(), "(1) Queue · MeetMate admin");
+  assert.equal(await admin.evaluate(() => document.body.dataset.alerted), "1");
+  ok(`the open admin page shows the threat ${seconds.toFixed(1)} s after it is sent, with title count and alert`);
+  await admin.getByRole("link", { name: "Report 1" }).click();
+  await admin.getByRole("heading", { name: /Report 1: Threat or danger/ }).waitFor();
   const line = admin.locator(".transcript li.reported");
   assert.match(await line.innerText(), /Reported\s+তুই একটা হারামজাদা/);
   ok("report page shows the server's transcript, labelled Reported");
@@ -79,7 +82,7 @@ try {
   await admin.getByText("Done: Ban 7 days.").waitFor();
   await b.see("তোমার chat এখন বন্ধ");
   await b.see("তোমার chat এখন বন্ধ", tab);
-  await b.see("কারণ: হয়রানি");
+  await b.see("কারণ: হুমকি বা বিপদ");
   ok("ban reaches B at once: the waiting tab and the other tab both show the ban page");
 
   await b.context.clearCookies();
@@ -114,6 +117,10 @@ try {
   assert.ok(!/হারামজাদা|badperson|reporter@|মজা/.test(server.log()), "server printed private text");
   assert.deepEqual(errors, []);
   ok("actions are in the audit log; no text or address in the server output");
+
+  await server.stop();
+  await admin.getByRole("alert").filter({ hasText: "Not connected to the server" }).waitFor({ timeout: 15_000 });
+  ok("the admin page says when it has lost the server");
 } finally {
   await browser.close();
   await server.stop();

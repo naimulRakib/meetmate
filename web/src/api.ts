@@ -2,7 +2,11 @@ export type Ban = {
   reason: string; kind: "ban" | "auto" | "hold"; until: number; forever: boolean;
   appeal: "" | "open" | "rejected" | "accepted"; canAppeal: boolean;
 };
-export type Me = { verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string };
+export type Operator = { name: string; email: string };
+export type Me = {
+  verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
+  opensAt?: number; timeZone?: string; operator?: Operator; // opensAt is set only while closed
+};
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };
 
 async function call(method: string, path: string, data?: unknown): Promise<Result> {

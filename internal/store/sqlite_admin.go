@@ -26,8 +26,14 @@ func scanItem(scan func(...any) error, more ...any) (QueueItem, error) {
 
 // Queue: threats and under-18 first, then suspended passes, then oldest.
 func (s *SQLite) Queue(ctx context.Context, now time.Time) ([]QueueItem, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+queueColumns+` FROM reports r WHERE r.status = 'open'
-		ORDER BY r.urgent DESC, suspended DESC, r.created_at, r.id LIMIT 500`, now.Unix())
+	return s.openReports(ctx, now, "")
+}
+
+// openReports lists open reports in queue order. where may narrow them; its
+// arguments start at ?2.
+func (s *SQLite) openReports(ctx context.Context, now time.Time, where string, args ...any) ([]QueueItem, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+queueColumns+` FROM reports r WHERE r.status = 'open' `+where+`
+		ORDER BY r.urgent DESC, suspended DESC, r.created_at, r.id LIMIT 500`, append([]any{now.Unix()}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -88,9 +94,24 @@ func (s *SQLite) ReportByID(ctx context.Context, id int64, now time.Time) (Repor
 	if err := json.Unmarshal([]byte(transcript), &d.Transcript); err != nil && transcript != "" {
 		return d, err
 	}
-	if d.Pass != 0 {
-		d.History, err = s.history(ctx, d.Pass, now)
+	if d.Pass == 0 {
+		return d, nil
 	}
+	var holds int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM bans WHERE pass_id = ? AND kind = 'hold'
+		AND lifted_at IS NULL AND ends_at > ?`, d.Pass, now.Unix()).Scan(&holds); err != nil {
+		return d, err
+	}
+	d.Held = holds > 0
+	var room string
+	if err := s.db.QueryRowContext(ctx, `SELECT room_id FROM reports WHERE id = ?`, id).Scan(&room); err != nil {
+		return d, err
+	}
+	d.HoldReport = d.Held && d.Status == "open" && d.Reason == "under18" && room == ""
+	if d.Others, err = s.openReports(ctx, now, `AND r.reported_id = ?2 AND r.id <> ?3`, d.Pass, id); err != nil {
+		return d, err
+	}
+	d.History, err = s.history(ctx, d.Pass, now)
 	return d, err
 }
 
@@ -119,70 +140,103 @@ func outcome(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) (Outc
 
 var banLength = map[string]time.Duration{Ban24h: 24 * time.Hour, Ban7d: 7 * 24 * time.Hour, Ban30d: 30 * 24 * time.Hour}
 
-// Decide applies an admin's step. A new decision replaces whatever stood before,
-// including an automatic suspension.
+// Decide applies an admin's step to one report. It never closes another report:
+// the admin has not read it. A ban replaces an automatic suspension and never
+// shortens a ban already given. An under-18 hold ends only by Release, or turns
+// into a permanent ban on the report the system opened for it.
 func (s *SQLite) Decide(ctx context.Context, reportID int64, step, reason string, now time.Time) (o Outcome, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var pass int64
-		var why string
-		err := tx.QueryRowContext(ctx, `SELECT coalesce(reported_id, 0), reason FROM reports WHERE id = ?`, reportID).Scan(&pass, &why)
+		var why, room, status string
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(reported_id, 0), reason, room_id, status FROM reports WHERE id = ?`,
+			reportID).Scan(&pass, &why, &room, &status)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if pass == 0 && step != Dismiss {
+		if pass == 0 && step != Dismiss && step != CloseOnly {
 			return errors.New("that pass no longer exists; only dismiss is possible")
 		}
-		closeOne := func(where string, id int64, status string) error {
-			_, err := tx.ExecContext(ctx, `UPDATE reports SET status = ?, resolved_at = ? WHERE `+where+` = ? AND status = 'open'`,
-				status, now.Unix(), id)
+		isHeld, err := held(ctx, tx, pass, now)
+		if err != nil {
 			return err
+		}
+		// The system opens a report with no room for a hold. It stays open for as
+		// long as the hold is undecided.
+		if isHeld && status == "open" && why == "under18" && room == "" && step != Release && step != BanAlways {
+			return ErrHeld
+		}
+		closeAs := func(status string) error {
+			_, err := tx.ExecContext(ctx, `UPDATE reports SET status = ?, resolved_at = ? WHERE id = ? AND status = 'open'`,
+				status, now.Unix(), reportID)
+			return err
+		}
+		// liftAuto ends an automatic suspension once nothing about the pass is
+		// left to look at.
+		liftAuto := func() error {
+			open, err := count(ctx, tx, `SELECT count(*) FROM reports WHERE reported_id = ? AND status = 'open'`, pass)
+			if err != nil || open > 0 {
+				return err
+			}
+			return lift(ctx, tx, pass, now, "auto")
 		}
 		switch step {
 		case Dismiss:
-			if err := closeOne("id", reportID, "dismissed"); err != nil {
+			if err := closeAs("dismissed"); err != nil {
 				return err
 			}
-			// Nothing left to look at: an automatic suspension ends with it.
-			open, err := count(ctx, tx, `SELECT count(*) FROM reports WHERE reported_id = ? AND status = 'open'`, pass)
-			if err != nil {
+			if err := liftAuto(); err != nil {
 				return err
 			}
-			auto, err := count(ctx, tx, `SELECT count(*) FROM bans WHERE pass_id = ? AND kind IN ('auto', 'hold')
-				AND lifted_at IS NULL AND ends_at > ?`, pass, now.Unix())
-			if err != nil {
+		case CloseOnly:
+			if err := closeAs("closed"); err != nil {
 				return err
 			}
-			if open == 0 && auto > 0 {
-				if err := forgive(ctx, tx, pass, now); err != nil {
-					return err
-				}
-			}
-		case Warn, Ban24h, Ban7d, Ban30d, BanAlways:
-			if err := lift(ctx, tx, pass, now); err != nil {
+		case Warn:
+			if _, err := tx.ExecContext(ctx, `INSERT INTO warnings (pass_id, reason, created_at) VALUES (?, ?, ?)`,
+				pass, why, now.Unix()); err != nil {
 				return err
 			}
-			if step == Warn {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO warnings (pass_id, reason, created_at) VALUES (?, ?, ?)`,
-					pass, why, now.Unix()); err != nil {
-					return err
-				}
-			} else {
-				ends := Forever
-				if d, ok := banLength[step]; ok {
-					ends = now.Add(d)
-				}
-				if err := addBan(ctx, tx, pass, "ban", why, ends, now); err != nil {
-					return err
-				}
+			if err := closeAs("actioned"); err != nil {
+				return err
 			}
-			if err := closeOne("reported_id", pass, "actioned"); err != nil {
+			if err := liftAuto(); err != nil {
+				return err
+			}
+		case Ban24h, Ban7d, Ban30d, BanAlways:
+			kinds := []string{"auto"}
+			if step == BanAlways && why == "under18" && room == "" {
+				kinds = append(kinds, "hold")
+			}
+			if err := lift(ctx, tx, pass, now, kinds...); err != nil {
+				return err
+			}
+			ends := Forever
+			if d, ok := banLength[step]; ok {
+				ends = now.Add(d)
+			}
+			if err := addBan(ctx, tx, pass, "ban", why, ends, now); err != nil {
+				return err
+			}
+			if err := closeAs("actioned"); err != nil {
 				return err
 			}
 		case Lift:
-			if err := forgive(ctx, tx, pass, now); err != nil {
+			if err := lift(ctx, tx, pass, now, "ban", "auto"); err != nil {
+				return err
+			}
+		case Release:
+			if !isHeld {
+				return errors.New("there is no under-18 hold to end")
+			}
+			if err := release(ctx, tx, pass, now); err != nil {
+				return err
+			}
+			// The hold's own report is answered; any other stays to be read.
+			if _, err := tx.ExecContext(ctx, `UPDATE reports SET status = 'actioned', resolved_at = ?
+				WHERE reported_id = ? AND reason = 'under18' AND room_id = '' AND status = 'open'`, now.Unix(), pass); err != nil {
 				return err
 			}
 		default:
@@ -196,12 +250,12 @@ func (s *SQLite) Decide(ctx context.Context, reportID int64, step, reason string
 	return o, err
 }
 
-// forgive lifts every standing ban and forgets the under-18 strikes.
-func forgive(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) error {
+// release ends an under-18 hold and forgets the strikes behind it.
+func release(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE pass_id = ? AND kind = 'under18'`, passID); err != nil {
 		return err
 	}
-	return lift(ctx, tx, passID, now)
+	return lift(ctx, tx, passID, now, "hold")
 }
 
 // Appeals lists the open ones, oldest first.
@@ -228,8 +282,9 @@ func (s *SQLite) Appeals(ctx context.Context) ([]AppealItem, error) {
 func (s *SQLite) DecideAppeal(ctx context.Context, id int64, accept bool, reason string, now time.Time) (o Outcome, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var pass int64
-		err := tx.QueryRowContext(ctx, `SELECT b.pass_id FROM appeals a JOIN bans b ON b.id = a.ban_id
-			WHERE a.id = ? AND a.status = 'open'`, id).Scan(&pass)
+		var kind string
+		err := tx.QueryRowContext(ctx, `SELECT b.pass_id, b.kind FROM appeals a JOIN bans b ON b.id = a.ban_id
+			WHERE a.id = ? AND a.status = 'open'`, id).Scan(&pass, &kind)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -239,7 +294,17 @@ func (s *SQLite) DecideAppeal(ctx context.Context, id int64, accept bool, reason
 		status := "rejected"
 		if accept {
 			status = "accepted"
-			if err := forgive(ctx, tx, pass, now); err != nil {
+			if kind == "hold" {
+				if err := release(ctx, tx, pass, now); err != nil {
+					return err
+				}
+				// Its report is answered too.
+				if _, err := tx.ExecContext(ctx, `UPDATE reports SET status = 'actioned', resolved_at = ?
+					WHERE reported_id = ? AND reason = 'under18' AND room_id = '' AND status = 'open'`, now.Unix(), pass); err != nil {
+					return err
+				}
+			}
+			if err := lift(ctx, tx, pass, now, "ban", "auto"); err != nil {
 				return err
 			}
 		}

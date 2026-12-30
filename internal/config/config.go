@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"strings"
+
+	"meetmate/internal/hours"
 )
 
 type SMTP struct{ Host, Port, User, Password, From string }
@@ -23,6 +25,9 @@ type Config struct {
 	FilterDir  string
 	AdminAddr  string
 	AdminHash  string // Argon2id; empty means the admin server is off
+	Hours      hours.Hours
+	Operator   string // who runs this MeetMate, shown to users
+	Contact    string // their email address
 }
 
 // Load reads path (if it exists), lets real environment variables win, and
@@ -72,15 +77,24 @@ func From(get func(string) string) (Config, error) {
 		FilterDir:  or("FILTER_DIR", "./config/filter"),
 		AdminAddr:  or("ADMIN_ADDR", "127.0.0.1:8081"),
 		AdminHash:  get("ADMIN_PASSWORD_HASH"),
+		Operator:   get("OPERATOR_NAME"),
+		Contact:    get("CONTACT_EMAIL"),
 		SMTP: SMTP{
 			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
 			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),
 		},
 	}
+	var err error
+	if c.Hours, err = hours.Parse(get("OPEN_HOURS"), get("OPEN_TIMEZONE")); err != nil {
+		return c, err
+	}
 	if len(c.HMACKey) < 32 {
 		return c, errors.New("EMAIL_HMAC_KEY is missing or shorter than 32 characters; set it in .env")
 	}
 	if !c.Dev {
+		if strings.TrimSpace(c.Operator) == "" || strings.TrimSpace(c.Contact) == "" {
+			return c, errors.New("set OPERATOR_NAME and CONTACT_EMAIL in .env: people must know who runs this and how to reach them")
+		}
 		if c.SMTP.Host == "" || c.SMTP.From == "" {
 			return c, errors.New("no real email sender: set SMTP_HOST and SMTP_FROM, or use MEETMATE_DEV=1 on your own computer")
 		}

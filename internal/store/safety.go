@@ -21,6 +21,7 @@ const (
 	KeepReports = 90 * 24 * time.Hour
 	KeepAudit   = 365 * 24 * time.Hour
 	KeepBackups = 30 * 24 * time.Hour
+	KeepHistory = 365 * 24 * time.Hour // of a deleted pass
 )
 
 // Forever is the end of a permanent ban, or of one that waits for review.

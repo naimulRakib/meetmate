@@ -42,16 +42,23 @@ func FromDomain(domain string) (string, bool) {
 }
 
 // Parse normalizes an address and returns it with its campus id. The domain is
-// the part after the last "@".
+// the part after the last "@". Anything from the first "+" of the local part is
+// dropped, so aliases of one mailbox are one person; the code goes to the plain
+// address. Dots stay: they can name different mailboxes.
 func Parse(email string) (address, id string, ok bool) {
 	address = Normalize(email)
 	at := strings.LastIndex(address, "@")
-	if at < 0 || !localPart.MatchString(address[:at]) {
+	if at < 0 {
 		return "", "", false
 	}
-	id, ok = FromDomain(address[at+1:])
+	local, domain := address[:at], address[at+1:]
+	local, _, _ = strings.Cut(local, "+")
+	if !localPart.MatchString(local) {
+		return "", "", false
+	}
+	id, ok = FromDomain(domain)
 	if !ok {
 		return "", "", false
 	}
-	return address, id, true
+	return local + "@" + domain, id, true
 }

@@ -56,13 +56,22 @@ func addBan(ctx context.Context, tx *sql.Tx, passID int64, kind, reason string, 
 	return enforce(ctx, tx, passID, now)
 }
 
-func lift(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE bans SET lifted_at = ?2 WHERE pass_id = ?1 AND lifted_at IS NULL AND ends_at > ?2`,
-		passID, now.Unix())
-	if err != nil {
-		return err
+// lift ends the standing bans of the given kinds.
+func lift(ctx context.Context, tx *sql.Tx, passID int64, now time.Time, kinds ...string) error {
+	for _, kind := range kinds {
+		if _, err := tx.ExecContext(ctx, `UPDATE bans SET lifted_at = ?2
+			WHERE pass_id = ?1 AND kind = ?3 AND lifted_at IS NULL AND ends_at > ?2`, passID, now.Unix(), kind); err != nil {
+			return err
+		}
 	}
 	return enforce(ctx, tx, passID, now)
+}
+
+// held reports whether an under-18 hold stands.
+func held(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) (bool, error) {
+	n, err := count(ctx, tx, `SELECT count(*) FROM bans WHERE pass_id = ? AND kind = 'hold' AND lifted_at IS NULL AND ends_at > ?`,
+		passID, now.Unix())
+	return n > 0, err
 }
 
 func banned(ctx context.Context, tx *sql.Tx, passID int64, now time.Time) (bool, error) {
@@ -111,8 +120,7 @@ func (s *SQLite) CreateReport(ctx context.Context, r NewReport, now time.Time) (
 		if r.Reported == 0 {
 			return nil
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO blocks (low_id, high_id) VALUES (?, ?)`,
-			min(r.Reporter, r.Reported), max(r.Reporter, r.Reported)); err != nil {
+		if _, err = tx.ExecContext(ctx, insertBlock, r.Reporter, r.Reported); err != nil {
 			return err
 		}
 
@@ -213,13 +221,21 @@ func (s *SQLite) AddStat(ctx context.Context, day, name string, n int) error {
 	return err
 }
 
+// hasHistory is what makes a deleted pass worth remembering: a block someone
+// else made against it, a warning or a ban.
+const hasHistory = `(EXISTS (SELECT 1 FROM warnings w WHERE w.pass_id = passes.id)
+	OR EXISTS (SELECT 1 FROM bans b WHERE b.pass_id = passes.id)
+	OR EXISTS (SELECT 1 FROM blocks k WHERE (k.low_id = passes.id AND k.by_high) OR (k.high_id = passes.id AND k.by_low)))`
+
 func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		id := []any{passID}
 		if err := run(ctx, tx, id,
 			`DELETE FROM sessions WHERE pass_id = ?1`,
-			`DELETE FROM blocks WHERE low_id = ?1 OR high_id = ?1`,
-			`DELETE FROM warnings WHERE pass_id = ?1`,
+			// Their own blocks go; a block the other side also made stays theirs.
+			`UPDATE blocks SET by_low = 0 WHERE low_id = ?1`,
+			`UPDATE blocks SET by_high = 0 WHERE high_id = ?1`,
+			`DELETE FROM blocks WHERE NOT by_low AND NOT by_high AND (low_id = ?1 OR high_id = ?1)`,
 			`DELETE FROM events WHERE pass_id = ?1`,
 			`UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?1`,
 		); err != nil {
@@ -229,26 +245,30 @@ func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) er
 		if err != nil {
 			return err
 		}
-		if active {
-			// Keep the standing ban, so it can be explained and appealed.
-			if err := run(ctx, tx, []any{passID, now.Unix()},
-				`DELETE FROM bans WHERE pass_id = ?1 AND (lifted_at IS NOT NULL OR ends_at <= ?2)`); err != nil {
+		if !active {
+			// A running ban keeps its appeal and the reports behind it. Otherwise
+			// their words go, and only the fact of an appeal stays with its ban.
+			if err := run(ctx, tx, id,
+				`UPDATE appeals SET text = '', status = CASE status WHEN 'open' THEN 'rejected' ELSE status END
+					WHERE ban_id IN (SELECT id FROM bans WHERE pass_id = ?1)`,
+				`DELETE FROM reports WHERE reported_id = ?1 AND status <> 'open'`,
+			); err != nil {
 				return err
 			}
-		} else if err := run(ctx, tx, id,
-			`DELETE FROM bans WHERE pass_id = ?1`,
-			`DELETE FROM reports WHERE reported_id = ?1 AND status <> 'open'`,
-		); err != nil {
-			return err
 		}
 		open, err := count(ctx, tx, `SELECT count(*) FROM reports WHERE reported_id = ? AND status = 'open'`, passID)
 		if err != nil {
 			return err
 		}
-		if !active && open == 0 {
+		history, err := count(ctx, tx, `SELECT count(*) FROM passes WHERE id = ? AND `+hasHistory, passID)
+		if err != nil {
+			return err
+		}
+		if !active && open == 0 && history == 0 {
 			return run(ctx, tx, id, `DELETE FROM passes WHERE id = ?1`)
 		}
-		return run(ctx, tx, id, `UPDATE passes SET verified_until = NULL WHERE id = ?1`)
+		return run(ctx, tx, []any{passID, now.Add(KeepHistory).Unix()},
+			`UPDATE passes SET verified_until = NULL, kept_until = ?2 WHERE id = ?1`)
 	})
 }
 
@@ -261,16 +281,21 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
 			before int64
 		}{
 			{`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()},
-			{`DELETE FROM reports WHERE created_at <= ?`, old},
+			// An undecided under-18 hold keeps its report: it has no text, and
+			// without it nobody would ever look.
+			{`DELETE FROM reports WHERE created_at <= ? AND NOT (status = 'open' AND reason = 'under18' AND room_id = ''
+				AND EXISTS (SELECT 1 FROM bans b WHERE b.pass_id = reports.reported_id AND b.kind = 'hold' AND b.lifted_at IS NULL))`, old},
 			// The row stays with its ban, so nobody gets a second appeal; the words go.
 			{`UPDATE appeals SET text = '' WHERE created_at <= ? AND status <> 'open'`, old},
 			{`DELETE FROM audit WHERE created_at <= ?`, year},
 			{`DELETE FROM events WHERE created_at <= ?`, year},
 			{`DELETE FROM warnings WHERE created_at <= ?`, year},
 			{`DELETE FROM bans WHERE min(ends_at, coalesce(lifted_at, ends_at)) <= ?`, year},
-			// What is left of a deleted pass goes once nothing holds it.
-			{`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?)
-				AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reported_id = passes.id AND r.status = 'open')`, now.Unix()},
+			// What is left of a deleted pass goes once no ban or report holds it,
+			// and its year is over or there is nothing to remember.
+			{`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?1)
+				AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reported_id = passes.id AND r.status = 'open')
+				AND (coalesce(kept_until, 0) <= ?1 OR NOT ` + hasHistory + `)`, now.Unix()},
 		} {
 			if _, err := tx.ExecContext(ctx, step.query, step.before); err != nil {
 				return err

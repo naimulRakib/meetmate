@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -15,12 +16,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"meetmate/internal/admin"
 	"meetmate/internal/auth"
 	"meetmate/internal/config"
+	"meetmate/internal/hours"
 	"meetmate/internal/store"
 )
 
@@ -485,4 +488,166 @@ func TestNoTextOrAddressLeaks(t *testing.T) {
 			t.Error("in the output:", s)
 		}
 	}
+}
+
+// Aliases share the pass, the code limits and the inbox.
+func TestAliasesShareOnePass(t *testing.T) {
+	e := setup(t)
+	e.verify("name@du.ac.bd")
+	status, m, _ := e.call("POST", "/api/otp/request", "", e.url, `{"email":"name+2@du.ac.bd","consent":true}`)
+	if status != 429 || m["error"] != "wait" {
+		t.Fatal("an alias got its own code limit", status, m)
+	}
+	other := setup(t)
+	status, _, _ = other.call("POST", "/api/otp/request", "", other.url, `{"email":"name+1@du.ac.bd","consent":true}`)
+	code := other.mail.codes["name@du.ac.bd"]
+	if status != 200 || code == "" {
+		t.Fatal("the code must go to the plain address", status, other.mail.codes)
+	}
+	if status, m, _ := other.call("POST", "/api/otp/verify", "", other.url, `{"email":"name+1@du.ac.bd","code":"`+code+`"}`); status != 200 {
+		t.Fatal(status, m)
+	}
+	// A second verification under another alias, after a restart of the limits.
+	next := serve(t, other.db, other.path)
+	next.verify("name+2@du.ac.bd")
+	if n := next.sql(`SELECT count(*) FROM passes`); n != "1" {
+		t.Fatal("passes", n)
+	}
+}
+
+func TestMatchingIsRefusedWhenClosed(t *testing.T) {
+	e := setup(t)
+	window, err := hours.Parse("21:00-23:00", "Asia/Dhaka")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dhaka, _ := time.LoadLocation("Asia/Dhaka")
+	var now atomic.Int64
+	clock := func(hour, minute int) { now.Store(time.Date(2026, 5, 5, hour, minute, 0, 0, dhaka).Unix()) }
+	clock(22, 0)
+	e.hub.Hours, e.hub.Grace = window, 600*time.Millisecond
+	e.hub.Clock = func() time.Time { return time.Unix(now.Load(), 0) }
+
+	a, b, c := e.person("a@du.ac.bd"), e.person("b@du.ac.bd"), e.person("c@du.ac.bd")
+	room := match(a.client, b.client)
+	c.join()
+	c.next("waiting")
+
+	clock(23, 0) // the clock alone refuses, before anything has noticed
+	d := e.person("d@du.ac.bd")
+	d.join()
+	if d.next("error").Code != "closed" {
+		t.Fatal("matched after closing time")
+	}
+	e.hub.CheckHours()
+	if c.next("error").Code != "closed" {
+		t.Fatal("waiting people are not told")
+	}
+	a.next("closing")
+	b.next("closing")
+	if _, m, _ := e.call("GET", "/api/me", a.cookie, "", ""); m["opensAt"] != float64(time.Date(2026, 5, 6, 21, 0, 0, 0, dhaka).Unix()) {
+		t.Fatal("when it opens next", m)
+	}
+	say(a, b, room, "1", "still talking") // open chats go on for a while
+	// Verifying and reporting keep working.
+	e.verify("late@du.ac.bd")
+	if f := a.next("ended"); f.Reason != "closed" {
+		t.Fatal(f)
+	}
+	b.next("ended")
+	if s, _ := e.report(a, room, "spam"); s != 200 {
+		t.Fatal("report after closing", s)
+	}
+}
+
+type alerts chan struct{}
+
+func (a alerts) UrgentReportWaiting(context.Context) error { a <- struct{}{}; return nil }
+
+func TestOutsideAlertForUrgentReportsOnly(t *testing.T) {
+	e := setup(t)
+	got := make(alerts, 4)
+	e.hub.Alerts = got
+	a, b := e.person("a@du.ac.bd"), e.person("b@du.ac.bd")
+	room := match(a.client, b.client)
+	if s, _ := e.report(a, room, "spam"); s != 200 {
+		t.Fatal(s)
+	}
+	c, d := e.person("c@du.ac.bd"), e.person("d@du.ac.bd")
+	room = match(c.client, d.client)
+	if s, _ := e.report(c, room, "threat"); s != 200 {
+		t.Fatal(s)
+	}
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no alert for a threat")
+	}
+	select {
+	case <-got:
+		t.Fatal("alert for an ordinary report")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// An open admin page hears of a new report without asking, for longer than the
+// server's read timeout, and stops hearing once signed out.
+func TestAdminStream(t *testing.T) {
+	e := setup(t)
+	a, b := e.person("a@du.ac.bd"), e.person("b@du.ac.bd")
+	room := match(a.client, b.client)
+
+	hash := auth.HashPassword("a long password")
+	pages := admin.New(config.Config{Dev: true, AdminAddr: "127.0.0.1:0", AdminHash: hash}, e.db, e.hub)
+	ts := httptest.NewUnstartedServer(pages.Handler())
+	ts.Config.ReadTimeout = time.Second
+	ts.Start()
+	t.Cleanup(func() { pages.Close(); ts.Close() })
+	jar, _ := cookiejar.New(nil)
+	browser := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if res, err := browser.Get(ts.URL + "/events"); err != nil || res.StatusCode != 303 {
+		t.Fatal("a stranger got the stream", res, err)
+	}
+	req, _ := http.NewRequest("POST", ts.URL+"/login", strings.NewReader("password=a+long+password"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", ts.URL)
+	if res, err := browser.Do(req); err != nil || res.StatusCode != 303 {
+		t.Fatal(res, err)
+	}
+	res, err := browser.Get(ts.URL + "/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	lines := make(chan string)
+	go func() {
+		sc := bufio.NewScanner(res.Body)
+		for sc.Scan() {
+			if sc.Text() != "" {
+				lines <- sc.Text()
+			}
+		}
+		close(lines)
+	}()
+	wait := func(want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		for {
+			select {
+			case l, ok := <-lines:
+				if !ok {
+					t.Fatal("stream ended waiting for", want)
+				}
+				if l == want {
+					return
+				}
+			case <-deadline:
+				t.Fatal("never got", want)
+			}
+		}
+	}
+	wait(`data: {"open":0,"urgent":[]}`)
+	time.Sleep(1500 * time.Millisecond) // past the read timeout
+	e.report(a, room, "threat")
+	wait(`data: {"open":1,"urgent":[1]}`)
 }

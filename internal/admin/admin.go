@@ -55,13 +55,16 @@ type Server struct {
 	pages map[string]*template.Template
 
 	mu       sync.Mutex
+	urgent   func(reason string) bool
+	stop     sync.Once
+	stopped  chan struct{}
 	sessions map[string]session // by token hash
 	window   time.Time
 	failures map[string]int
 }
 
 func New(cfg config.Config, s store.Store, hub Hub) *Server {
-	srv := &Server{cfg: cfg, store: s, hub: hub, now: time.Now, sessions: map[string]session{}, failures: map[string]int{},
+	srv := &Server{cfg: cfg, store: s, hub: hub, now: time.Now, urgent: store.Urgent, stopped: make(chan struct{}), sessions: map[string]session{}, failures: map[string]int{},
 		pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
 		"reason":  reasonLabel,
@@ -94,6 +97,7 @@ var steps = map[string]string{
 	store.Dismiss: "Dismiss", store.Warn: "Warn", store.Ban24h: "Ban 24 hours", store.Ban7d: "Ban 7 days",
 	store.Ban30d: "Ban 30 days", store.BanAlways: "Ban permanently", store.Lift: "Lift ban",
 	"warning": "Warning", "ban": "Ban", "auto": "Automatic suspension", "hold": "Held until review",
+	store.CloseOnly: "Close without action", store.Release: "End the under-18 hold",
 }
 
 func stepLabel(s string) string {
@@ -130,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /logout", s.signedIn(s.logout))
 	mux.HandleFunc("GET /{$}", s.signedIn(s.queue))
+	mux.HandleFunc("GET /events", s.signedIn(s.events))
 	mux.HandleFunc("GET /reports/{id}", s.signedIn(s.report))
 	mux.HandleFunc("POST /reports/{id}", s.signedIn(s.decide))
 	mux.HandleFunc("GET /appeals", s.signedIn(s.appeals))
@@ -141,7 +146,7 @@ func (s *Server) Handler() http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
@@ -323,7 +328,8 @@ func (s *Server) showReport(w http.ResponseWriter, r *http.Request, sess session
 		s.failed(w, err)
 		return
 	}
-	s.render(w, status, "report", page{CSRF: sess.csrf, Nav: "queue", Data: d, Error: problem})
+	s.render(w, status, "report", page{CSRF: sess.csrf, Nav: "queue", Data: d, Error: problem,
+		Notice: r.URL.Query().Get("done")})
 }
 
 // why is the admin's reason, which every action needs.
@@ -355,12 +361,22 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, sess session) {
 		return
 	}
 	o, err := s.store.Decide(r.Context(), id(r), step, reason, s.now())
+	if errors.Is(err, store.ErrHeld) {
+		s.showReport(w, r, sess, http.StatusConflict,
+			"This person is held for being under 18. Choose “End the under-18 hold” or “Ban permanently”.")
+		return
+	}
 	if err != nil {
 		s.failed(w, err)
 		return
 	}
 	// A warning must not disturb anyone who is chatting.
 	s.apply(o)
+	// Stay here while there is more to read about the same pass.
+	if d, err := s.store.ReportByID(r.Context(), id(r), s.now()); err == nil && len(d.Others) > 0 {
+		http.Redirect(w, r, fmt.Sprintf("/reports/%d?done=%s", d.ID, step), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/?done="+step, http.StatusSeeOther)
 }
 

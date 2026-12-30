@@ -2,7 +2,8 @@ import { EmergencyList } from "../emergency";
 import type { Lang, T } from "../i18n";
 import { ChevronIcon } from "../icons";
 import { privacy, rules, terms } from "../legal";
-import { TopBar } from "../parts";
+import { Footer, TopBar } from "../parts";
+import type { Operator } from "../api";
 
 export type InfoPage = "menu" | "safety" | "rules" | "privacy" | "terms";
 
@@ -18,8 +19,8 @@ export function InfoLinks({ t, onOpen }: { t: T; onOpen: (p: InfoPage) => void }
   );
 }
 
-export function Info({ t, lang, page, onOpen, onBack }: {
-  t: T; lang: Lang; page: InfoPage; onOpen: (p: InfoPage) => void; onBack: () => void;
+export function Info({ t, lang, operator, page, onOpen, onBack }: {
+  t: T; lang: Lang; operator?: Operator; page: InfoPage; onOpen: (p: InfoPage) => void; onBack: () => void;
 }) {
   const doc = page === "rules" ? rules[lang] : page === "privacy" ? privacy[lang] : page === "terms" ? terms[lang] : null;
   return (
@@ -30,7 +31,7 @@ export function Info({ t, lang, page, onOpen, onBack }: {
           <>
             <h1 tabIndex={-1}>{t("info")}</h1>
             <InfoLinks t={t} onOpen={onOpen} />
-            <p class="footer">{t("notOfficial")}</p>
+            <Footer t={t} operator={operator} />
           </>
         )}
         {page === "safety" && (
@@ -53,6 +54,12 @@ export function Info({ t, lang, page, onOpen, onBack }: {
                 {s.p.map((p) => <p key={p}>{p}</p>)}
               </section>
             ))}
+            <section>
+              <h2>{t("whoRuns")}</h2>
+              {!operator?.name && !operator?.email && <p>{t("whoRunsMissing")}</p>}
+              {operator?.name && <p>{operator.name}</p>}
+              {operator?.email && <p>{t("operatorContact")} <a href={`mailto:${operator.email}`}>{operator.email}</a></p>}
+            </section>
           </>
         )}
       </div>

@@ -3,7 +3,7 @@
 import { chromium } from "playwright";
 import { check, startServer } from "./harness.mjs";
 
-const server = await startServer(8192);
+const server = await startServer(8192, { OPERATOR_NAME: "Example Operator", CONTACT_EMAIL: "help@meetmate.example" });
 const browser = await chromium.launch({ channel: "chrome" });
 const problems = [];
 let count = 0;

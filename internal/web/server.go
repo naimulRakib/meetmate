@@ -142,6 +142,12 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		body["inChat"] = s.hub.InRoom(p.ID)
 		s.standing(r, p.ID, body)
 	}
+	if opens, closed := s.hub.Closed(); closed {
+		body["opensAt"], body["timeZone"] = opens.Unix(), s.cfg.Hours.Zone()
+	}
+	if s.cfg.Operator != "" || s.cfg.Contact != "" {
+		body["operator"] = reply{"name": s.cfg.Operator, "email": s.cfg.Contact}
+	}
 	if n := s.hub.Online(); n >= showOnlineFrom {
 		body["online"] = n
 	}

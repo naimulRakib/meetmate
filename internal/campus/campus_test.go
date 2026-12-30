@@ -34,3 +34,18 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestAliasesAreOneAddress(t *testing.T) {
+	for _, in := range []string{"name@du.ac.bd", "name+1@du.ac.bd", "Name+2@DU.ac.bd ", "name+a+b@du.ac.bd", "name+!#@du.ac.bd"} {
+		if got, _, ok := Parse(in); !ok || got != "name@du.ac.bd" {
+			t.Error(in, got, ok)
+		}
+	}
+	// Dots can name different mailboxes.
+	if got, _, _ := Parse("first.last+x@du.ac.bd"); got != "first.last@du.ac.bd" {
+		t.Error(got)
+	}
+	if _, _, ok := Parse("+1@du.ac.bd"); ok {
+		t.Error("an alias of nothing")
+	}
+}

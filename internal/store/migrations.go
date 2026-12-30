@@ -2,7 +2,7 @@ package store
 
 // Migrations run in order, each once; PRAGMA user_version counts them. Never
 // edit one that has shipped: add a new one.
-var migrations = []string{schema1, schema2}
+var migrations = []string{schema1, schema2, schema3}
 
 // Phase 1.
 const schema1 = `
@@ -113,4 +113,13 @@ CREATE TABLE stats (
   value INTEGER NOT NULL,
   PRIMARY KEY (day, name)
 );
+`
+
+// Phase 3: who made each block, and what is remembered of a deleted pass.
+// Older blocks cannot be attributed, so they count as made by both: nobody
+// sheds one by deleting.
+const schema3 = `
+ALTER TABLE blocks ADD COLUMN by_low INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE blocks ADD COLUMN by_high INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE passes ADD COLUMN kept_until INTEGER;
 `

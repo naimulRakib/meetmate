@@ -122,8 +122,12 @@ func TestQueueOrderAndDecisions(t *testing.T) {
 	if err != nil || !o.BannedUntil.Equal(time.Unix(now.Add(7*24*time.Hour).Unix(), 0)) {
 		t.Fatal(o, err)
 	}
-	if q, _ = s.Queue(ctx, now); len(q) != 2 {
-		t.Fatal("reports about a decided pass stay open", q)
+	// Only the report the admin opened closes.
+	if q, _ = s.Queue(ctx, now); len(q) != 4 {
+		t.Fatal("unopened reports must stay open", q)
+	}
+	if d, _ := s.ReportByID(ctx, 2, now); len(d.Others) != 2 || d.Others[0].ID != 3 {
+		t.Fatal("the others are listed", d.Others)
 	}
 	d, _ := s.ReportByID(ctx, 2, now)
 	if d.Earlier != 2 || len(d.History) != 2 || d.Status != "actioned" {
@@ -180,10 +184,19 @@ func TestUnderageTwiceHolds(t *testing.T) {
 	if len(q) != 1 || q[0].Reason != "under18" || !q[0].Suspended {
 		t.Fatal(q)
 	}
-	// Dismissing it lets the person back and forgets the strikes.
-	o, _ := s.Decide(ctx, q[0].ID, Dismiss, "false alarm", now)
-	if !o.BannedUntil.IsZero() {
-		t.Fatal(o)
+	// No ordinary step may end the hold or close its report.
+	for _, step := range []string{Dismiss, CloseOnly, Warn, Ban7d} {
+		if _, err := s.Decide(ctx, q[0].ID, step, "x", now); !errors.Is(err, ErrHeld) {
+			t.Fatal(step, err)
+		}
+	}
+	// Ending it is its own decision, and forgets the strikes.
+	o, err := s.Decide(ctx, q[0].ID, Release, "false alarm", now)
+	if err != nil || !o.BannedUntil.IsZero() {
+		t.Fatal(o, err)
+	}
+	if q, _ = s.Queue(ctx, now); len(q) != 0 {
+		t.Fatal("the hold report is answered", q)
 	}
 	if held, _ := s.Underage(ctx, p[0], now); held {
 		t.Fatal("strikes kept after being cleared")
@@ -201,7 +214,8 @@ func TestDeleteDataKeepsOpenReports(t *testing.T) {
 	if rows(t, s, `SELECT count(*) FROM reports`) != 2 || rows(t, s, `SELECT count(*) FROM reports WHERE reporter_id IS NULL`) != 1 {
 		t.Fatal("open report about them stays; the one they made loses their name")
 	}
-	if rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL`) != 1 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
+	// p0 blocked them and that stays; the block they made goes.
+	if rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL`) != 1 || rows(t, s, `SELECT count(*) FROM blocks`) != 1 {
 		t.Fatal("remnant or blocks wrong")
 	}
 	s.Cleanup(ctx, now.Add(time.Hour))
@@ -210,8 +224,12 @@ func TestDeleteDataKeepsOpenReports(t *testing.T) {
 	}
 	s.Decide(ctx, 1, Dismiss, "nothing", now)
 	s.Cleanup(ctx, now.Add(time.Hour))
-	if rows(t, s, `SELECT count(*) FROM passes`) != 2 {
-		t.Fatal("remnant kept after review")
+	if rows(t, s, `SELECT count(*) FROM passes`) != 3 {
+		t.Fatal("the block against them must be remembered")
+	}
+	s.Cleanup(ctx, now.Add(KeepHistory))
+	if rows(t, s, `SELECT count(*) FROM passes`) != 2 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
+		t.Fatal("remembered for more than a year")
 	}
 }
 
@@ -277,7 +295,7 @@ func TestMigratingPhaseOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if rows(t, s, `PRAGMA user_version`) != 2 || rows(t, s, `SELECT count(*) FROM passes`) != 1 {
+	if rows(t, s, `PRAGMA user_version`) != 3 || rows(t, s, `SELECT count(*) FROM passes`) != 1 {
 		t.Fatal("migration")
 	}
 	backups, _ := filepath.Glob(path + backupSuffix + "*")
@@ -304,5 +322,103 @@ func TestMigratingPhaseOne(t *testing.T) {
 	again.Close()
 	if backups, _ = filepath.Glob(path + backupSuffix + "*"); len(backups) != 1 {
 		t.Fatal("backed up with nothing to migrate")
+	}
+}
+
+func TestBlocksAndHistorySurviveDeletion(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 3, now)
+	victim, bad, other := p[0], p[1], p[2]
+	s.AddBlock(ctx, victim, bad) // made against them
+	s.AddBlock(ctx, bad, other)  // made by them
+	s.db.Exec(`INSERT INTO warnings (pass_id, reason, created_at) VALUES (?, 'spam', ?)`, bad, now.Unix())
+	s.db.Exec(`INSERT INTO bans (id, pass_id, kind, reason, created_at, ends_at) VALUES (7, ?, 'ban', 'spam', ?, ?)`,
+		bad, now.Add(-48*time.Hour).Unix(), now.Add(-24*time.Hour).Unix()) // over
+	s.db.Exec(`INSERT INTO appeals (ban_id, text, status, created_at) VALUES (7, 'words', 'rejected', ?)`, now.Unix())
+	s.CreateSession(ctx, []byte("t"), bad, now.Add(time.Hour))
+
+	if err := s.DeleteData(ctx, bad, now); err != nil {
+		t.Fatal(err)
+	}
+	for query, want := range map[string]int{
+		`SELECT count(*) FROM sessions`:                1,
+		`SELECT count(*) FROM blocks`:                  1,
+		`SELECT count(*) FROM warnings`:                1,
+		`SELECT count(*) FROM bans`:                    1,
+		`SELECT count(*) FROM appeals WHERE text = ''`: 1,
+	} {
+		if query == `SELECT count(*) FROM sessions` {
+			want = 0
+		}
+		if got := rows(t, s, query); got != want {
+			t.Error(query, got, want)
+		}
+	}
+	// The same address is the same person again, with all of it.
+	c, _ := s.EnsureCampus(ctx, "du.ac.bd")
+	back, _ := s.SavePass(ctx, []byte("p1"), c.ID, now.Add(800*24*time.Hour))
+	if got, _ := s.Blocked(ctx, back); back != bad || len(got) != 1 || got[0] != victim {
+		t.Fatal("history lost", back, got)
+	}
+	if d, _ := s.history(ctx, back, now); len(d) != 2 {
+		t.Fatal(d)
+	}
+	// Verified again, so the year no longer runs.
+	s.Cleanup(ctx, now.Add(KeepHistory+time.Hour))
+	if rows(t, s, `SELECT count(*) FROM passes WHERE id = 2`) != 1 {
+		t.Fatal("a live pass was expired")
+	}
+
+	// Deleted and not back within a year: gone, and a new pass is new.
+	s.DeleteData(ctx, back, now)
+	s.Cleanup(ctx, now.Add(KeepHistory-time.Hour))
+	if rows(t, s, `SELECT count(*) FROM passes WHERE id = 2`) != 1 {
+		t.Fatal("forgotten too early")
+	}
+	s.Cleanup(ctx, now.Add(KeepHistory))
+	if rows(t, s, `SELECT count(*) FROM passes WHERE id = 2`) != 0 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
+		t.Fatal("kept after a year")
+	}
+	if fresh, _ := s.SavePass(ctx, []byte("p1"), c.ID, now.Add(time.Hour)); fresh == bad {
+		t.Fatal("same pass after expiry")
+	}
+}
+
+func TestDecisionsTouchOnlyWhatWasRead(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 6, now)
+	bad := p[0]
+	add := func(from int64, reason string) {
+		if _, err := s.CreateReport(ctx, NewReport{Reporter: from, Reported: bad, Room: reason + fmt.Sprint(from), Reason: reason}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(p[1], "spam")   // 1
+	add(p[2], "threat") // 2, never opened below until the end
+	o, _ := s.Decide(ctx, 1, Ban30d, "x", now)
+	if q, _ := s.Queue(ctx, now); len(q) != 1 || q[0].ID != 2 {
+		t.Fatal("the unopened urgent report must stay open", q)
+	}
+	// Neither a warning nor a shorter ban on the next one undoes the first.
+	for _, step := range []string{Warn, Ban24h} {
+		after, err := s.Decide(ctx, 2, step, "x", now)
+		if err != nil || !after.BannedUntil.Equal(o.BannedUntil) {
+			t.Fatal(step, after, o, err)
+		}
+	}
+}
+
+func TestDismissingNeverEndsAnUnderageHold(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 2, now)
+	s.Underage(ctx, p[0], now)
+	s.Underage(ctx, p[0], now) // held; report 1 is the system's
+	report(s, p[1], p[0], "r", now)
+	o, err := s.Decide(ctx, 2, Dismiss, "not harassment", now)
+	if err != nil || o.BannedUntil.IsZero() {
+		t.Fatal("dismissing another report released a held pass", o, err)
+	}
+	if o, err = s.Decide(ctx, 1, BanAlways, "confirmed", now); err != nil || !o.BannedUntil.Equal(Forever.Local()) {
+		t.Fatal(o, err)
 	}
 }

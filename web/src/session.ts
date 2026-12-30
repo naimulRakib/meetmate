@@ -4,7 +4,7 @@ import type { Prefs } from "./prefs";
 
 export type Message = { id: string; mine: boolean; text: string; state?: "sending" | "sent"; hidden?: boolean };
 export type Phase = "off" | "waiting" | "matched" | "chat" | "ended" | "reported" | "blocked" | "underage";
-export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut";
+export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut" | "closed";
 
 export type ChatState = {
   phase: Phase;
@@ -17,6 +17,8 @@ export type ChatState = {
   offline: boolean;
   restoring: boolean;
   stopping: boolean;
+  closingAt: number; // unix seconds; opening hours are over and this chat ends then
+  closedEnd: boolean; // it ended for that reason
   problem: Problem;
   reportable: boolean; // an ended chat can be reported for a while
   danger: boolean; // the report was about a threat
@@ -25,7 +27,7 @@ export type ChatState = {
 
 const initial: ChatState = {
   phase: "off", search: 0, room: "", icebreaker: 0, messages: [], peerAway: false, typing: false,
-  offline: false, restoring: false, stopping: false, problem: null, reportable: false, danger: false, rejected: null,
+  offline: false, restoring: false, stopping: false, closingAt: 0, closedEnd: false, problem: null, reportable: false, danger: false, rejected: null,
 };
 
 const REPORTABLE_MS = 120_000; // as long as the server keeps an ended chat
@@ -72,7 +74,7 @@ export class Session {
     clearTimeout(this.timers.meet);
     this.set({
       phase: "waiting", search: this.state.search + 1, room: "", messages: [], peerAway: false,
-      typing: false, problem: null, restoring: false, rejected: null,
+      typing: false, problem: null, restoring: false, rejected: null, closingAt: 0, closedEnd: false,
     });
     if (this.ready) this.join();
     else this.open();
@@ -217,7 +219,7 @@ export class Session {
       case "ready":
         this.ready = true;
         this.attempts = 0;
-        this.set({ offline: false, restoring: false, stopping: false });
+        this.set({ offline: false, restoring: false, stopping: false, closingAt: 0 });
         this.onReady(f);
         break;
       case "matched":
@@ -248,7 +250,15 @@ export class Session {
         this.set({ peerAway: f.state === "away", typing: false });
         break;
       case "ended":
-        if (mine) this.end();
+        if (!mine) break;
+        this.set({ closedEnd: f.reason === "closed", closingAt: 0 });
+        this.end();
+        break;
+      case "closing":
+        this.set({ closingAt: f.until });
+        break;
+      case "open":
+        this.set({ closingAt: 0 });
         break;
       case "underage":
         this.done("underage", false);
@@ -264,6 +274,7 @@ export class Session {
         if (f.code === "banned") this.fail("banned");
         else if (f.code === "warning") this.fail("warning");
         else if (f.code === "shutting_down") this.fail("stopped");
+        else if (f.code === "closed") this.fail("closed");
         else if (f.code === "unauthorized") this.fail("signedOut");
         else this.later("join", 1_000, () => this.state.phase === "waiting" && this.join());
         break;

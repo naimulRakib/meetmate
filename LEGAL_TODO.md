@@ -5,7 +5,8 @@ written to match the code. No lawyer has seen them. Settle these before anyone
 outside testing uses the app.
 
 ## Missing from the drafts
-1. Who runs MeetMate? No name, address or contact is given anywhere.
+1. The app now shows `OPERATOR_NAME` and `CONTACT_EMAIL`. Is a name and an
+   email enough, or are a postal address and registration needed?
 2. How does someone ask a privacy question, complain, or ask to see or correct
    their data? There is no route except the delete button and one appeal per ban.
 3. Which law and courts apply, and which language version wins if Bangla and
@@ -37,13 +38,19 @@ outside testing uses the app.
 14. Passes are kept until the user deletes them, even after verification ends.
     Should they expire?
 15. "Delete my data" keeps the pass key while a ban is running, and keeps a
-    waiting report up to 90 days. Is that allowed? Backups can hold deleted data
-    for up to 30 days; the delete confirmation does not say so.
+    waiting report up to 90 days. Is that allowed?
+16. After deletion we keep, for 1 year, the blocks others made against the
+    person and their warnings and bans, with the pass key and campus, and
+    restore them if the same address verifies again. Is this allowed after a
+    deletion request? Is 1 year right?
+17. Backups hold deleted data for up to 30 days. Is saying so enough?
+18. A block made before this change cannot be attributed to one side, so it is
+    treated as made by both and kept. Is that acceptable?
 
 ## Safety
-16. Is an automatic 24-hour suspension after three reports fair without a
+19. Is an automatic 24-hour suspension after three reports fair without a
     promised review time? Should appeals have a deadline?
-17. Check 999, 109 and 1098 against official sources, and call them
+20. Check 999, 109 and 1098 against official sources, and call them
     (`config/emergency.json`).
-18. May university mail domains be used this way? Is "not an official app" enough?
-19. If mail or hosting is outside Bangladesh, may data go there?
+21. May university mail domains be used this way? Is "not an official app" enough?
+22. If mail or hosting is outside Bangladesh, may data go there?

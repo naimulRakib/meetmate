@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CheckIcon, ClockIcon, NextIcon, SendIcon, ShieldIcon } from "../icons";
-import { icebreakers, type Lang, type T } from "../i18n";
+import { icebreakers, num, type Lang, type T } from "../i18n";
 import type { Result } from "../api";
 import type { ChatState } from "../session";
 import { SafetySheet } from "./Safety";
@@ -53,6 +53,7 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
     : chat.restoring ? "restoring"
     : chat.offline ? "offline"
     : chat.peerAway ? "peerAway"
+    : chat.closingAt ? "closing"
     : chat.stopping ? "stopping" : null;
   const reason = rejected && rejected.n !== dismissed ? rejected.reason : "";
 
@@ -67,7 +68,11 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
           </button>
         )}
       </header>
-      <p class="banner" role="status">{banner && t(banner)}</p>
+      <p class="banner" role="status">
+        {banner === "closing"
+          ? t("closingBanner", { time: num(lang, new Date(chat.closingAt * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })) })
+          : banner && t(banner)}
+      </p>
 
       <div class="messages" ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}>
         <div class="messages-inner">
@@ -98,11 +103,11 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
       <div class="dock">
         {left ? (
           <div class="ended" role="status">
-            <h2>{t("left")}</h2>
-            <p class="quiet">{t("leftHint")}</p>
-            <button class="btn-primary" onClick={onNext}>{t("findNew")}</button>
+            <h2>{t(chat.closedEnd ? "closedEnd" : "left")}</h2>
+            <p class="quiet">{t(chat.closedEnd ? "closedEndHint" : "leftHint")}</p>
+            <button class="btn-primary" onClick={chat.closedEnd ? onHome : onNext}>{t(chat.closedEnd ? "home" : "findNew")}</button>
             <div class="ended-links">
-              <button class="btn-text start" onClick={onHome}>{t("home")}</button>
+              {!chat.closedEnd && <button class="btn-text start" onClick={onHome}>{t("home")}</button>}
               {chat.reportable && <button class="btn-text" onClick={() => setSheet("report")}>{t("reportThis")}</button>}
             </div>
           </div>
