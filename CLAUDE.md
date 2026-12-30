@@ -1,10 +1,9 @@
 # MeetMate
 
 Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
-Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo is **phase 1**. Do not deploy. Do not start phase 2.
+Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo holds **phases 1 and 2** (2 = safety). Do not deploy. Do not start phase 3.
 
-Order of work: (1) design Home, Waiting, Chat with fake data, screenshot, fix, **stop for the owner's OK**;
-(2) backend, wiring, tests, report.
+Before adding features, run the existing tests and builds; fix failures and say so first.
 
 ## Hard rules
 - No accounts, passwords, names or profiles.
@@ -56,7 +55,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - **Preferences** (optional, remembered on device): "আমার campus", "সব campus", "অন্য campus". Interests:
   পড়াশোনা, ক্যারিয়ার, coding, গান, সিনেমা, বই, খেলা, gaming, ভ্রমণ, খাবার, রাত জাগা আড্ডা, শুধু শুনতে চাই.
 - **Waiting:** "একজনকে খুঁজছি" and cancel. After 10 s with a narrower scope: "এখন কেউ নেই। সব campus-এ খুঁজব?"
-- **Chat:** header only "Verified Campus" (never campus or department). One icebreaker at the start, message
+- **Chat:** header "Verified Campus" (never campus or department) and the Safety button. One icebreaker at the start, message
   list, input, Next, typing state, sent state. Partner leaves: "অপরজন চলে গেছে" + "নতুন কাউকে খুঁজি".
 - **Settings:** language, preferences, "আমার data মুছুন" with a clear confirmation.
 - **Footer:** "এটি কোনো বিশ্ববিদ্যালয়ের official app নয়।"
@@ -79,8 +78,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - sessions(token_hash pk, pass_id, expires_at)
 - blocks(low_id, high_id, pk both, check low_id < high_id)
 - reports(id, reporter_id, reported_id, reason, transcript, status, created_at), partial index on created_at where status = 'open'
-- Block/report UI is phase 2. Create tables now; matcher respects blocks and banned_until.
-- "Delete my data" removes pass, sessions, blocks. With an active ban keep only pass key, campus, ban end until it ends.
+- Matcher respects blocks and banned_until.
+- Use new migrations, never edit old ones. The database is backed up before migrating.
+- "Delete my data" removes pass, sessions, blocks, warnings. With an active ban or an open report keep only
+  what that needs, until the ban ends or the report is reviewed (90 days at most). Say so in the confirmation.
 
 ## Matcher
 - One goroutine owns all matching state; others use channels.
@@ -105,6 +106,32 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Bounded send queue per connection; drop slow clients.
 - Check WebSocket Origin. Render messages as text, never HTML.
 - SIGTERM: stop new matches, tell users, wait up to 5 min, exit.
+
+## Safety (phase 2)
+- A room's last-50 buffer stays 2 more minutes after it ends, then is freed. Written only if a report is sent.
+- Safety button in the chat header opens a bottom sheet: "Block করো", "Report করো".
+- Block ends the chat at once; the pair never matches again; the other only sees "অপরজন চলে গেছে".
+- Reasons: হয়রানি, হুমকি বা বিপদ, অশ্লীল কথা, ১৮-র নিচে, spam বা bot, অন্য কিছু. Note up to 300 characters.
+  Before sending: "Report করলে এই chat-এর শেষ ৫০টা message আমাদের team দেখবে।" Then block, thank, offer a new chat.
+  Threat: show a 999 call button. After the other leaves: "এই chat report করো" for the 2 minutes.
+- Transcript only from the server buffer, sides "Reporter"/"Reported". Only someone who was in the room,
+  once. 10 reports per pass per day.
+- 3 different passes reporting one pass within 24 h: 24 h suspension, top of the queue. A person decides.
+- Filter: NFKC, zero-width removal, repeats, letter-number swaps, Aho-Corasick, whole words; Bangla,
+  Banglish, English. Mild arrives hidden ("দেখতে চাপো"), severe is not delivered and the sender is told.
+  Lists in `config/filter/*.txt`, reloaded without a restart.
+- Saying you are under 18: not delivered, chat ends; second time holds the pass until review. Record only
+  the event. Never log message text, filtered or not.
+- Admin steps: warning, 24 h, 7 days, 30 days, permanent. A ban closes connections and waiting in every tab.
+  Banned page: reason type, end date, one appeal (500 characters). Never reveal who reported.
+- Admin: separate server on ADMIN_ADDR (127.0.0.1:8081), not linked from the app. Argon2id password hash in
+  `.env`, no default, login rate limit, HttpOnly SameSite=Strict 12 h cookie, CSRF on every action.
+  Queue: threat and under-18, then suspended, then oldest; mark over 12 h. Audit every action with reason.
+  Transcripts escaped, never sent outside. Daily totals only, no per-user tracking.
+- Cleanup: reports 90 days, expired sessions at once, audit 1 year.
+- Rules, privacy and terms (bn, en) are short, match the code, say chats are not end-to-end encrypted and a
+  person reads reported ones, and stay marked "DRAFT: needs lawyer review". Questions go in LEGAL_TODO.md.
+  Emergency numbers come from `config/emergency.json`.
 
 ## Dev mode (MEETMATE_DEV=1)
 - Print OTPs in terminal, allow non-Secure cookie over http, allow the LAN address as Origin; print LAN URL at startup.
@@ -146,3 +173,11 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Links are matched by scheme, `www.` or a common ending; phone numbers by a Bangladeshi mobile
   pattern, 11+ digits, or `+` and 8+ digits.
 - Screens are plain state, so the browser's back button leaves the app.
+- A warning or ban closes every open report on that pass; an admin ban replaces standing ones.
+  Dismissing the last open report lifts an automatic suspension or hold; "lift" forgives under-18 strikes.
+- After 90 days appeal text is blanked but the row stays, so one ban never gets two appeals.
+- Warnings, events and finished bans are kept 1 year, database backups 30 days.
+- Emergency numbers are built into the page, so a change needs a restart (which rebuilds).
+- The safety and legal pages open from a shield button on Home, and from Settings and Verify.
+- Admin is off until a password is set. Admin logins and failed logins are audited.
+- Admin login limit: 5 per address and 20 in total per 15 minutes. Admin sessions live in RAM.
