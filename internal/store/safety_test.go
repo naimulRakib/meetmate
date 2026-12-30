@@ -224,11 +224,6 @@ func TestCleanupDates(t *testing.T) {
 	s.LogAudit(ctx, "a", "t", "new", now.Add(-364*24*time.Hour))
 	s.CreateSession(ctx, []byte("gone"), p[0], now)
 	s.CreateSession(ctx, []byte("live"), p[0], now.Add(time.Hour))
-	// A permanent ban lifted long ago goes; a standing one keeps its appeal row.
-	s.db.Exec(`INSERT INTO bans (pass_id, kind, reason, created_at, ends_at, lifted_at) VALUES (?1,'ban','x',0,?2,?3)`,
-		p[1], Forever.Unix(), now.Add(-KeepAudit).Unix())
-	s.db.Exec(`INSERT INTO bans (pass_id, kind, reason, created_at, ends_at) VALUES (?,'ban','x',0,?)`, p[2], Forever.Unix())
-	s.db.Exec(`INSERT INTO appeals (ban_id, text, status, created_at) VALUES (2,'words','rejected',?)`, now.Add(-KeepReports).Unix())
 	// A permanent ban lifted long ago goes; a standing one keeps its appeal row,
 	// without the words, so there is no second appeal.
 	s.db.Exec(`INSERT INTO bans (pass_id, kind, reason, created_at, ends_at, lifted_at) VALUES (?,'ban','x',0,?,?)`,
