@@ -229,3 +229,34 @@ func TestNobodyInTwoRooms(t *testing.T) {
 		t.Fatal("nothing matched")
 	}
 }
+
+// People who can never be matched with a searcher must not use up the places
+// that searcher looks at.
+func TestNoStarvationForAll(t *testing.T) {
+	crowd := func(campus int64) *queue {
+		q := newQueue()
+		for i := int64(1); i <= 200; i++ {
+			q.join(seeker(i, campus, ScopeOther), t0)
+		}
+		return q
+	}
+	q := crowd(1)
+	q.join(seeker(1000, 1, ScopeAll), t0.Add(time.Second))
+	q.join(seeker(1001, 1, ScopeAll), t0.Add(time.Second))
+	if len(q.pending) != 1 {
+		t.Error("two people open to every campus did not meet on one campus")
+	}
+	// Someone from elsewhere can meet that crowd at once, longest waiting first.
+	q = crowd(1)
+	q.join(seeker(1000, 2, ScopeAll), t0.Add(time.Second))
+	if len(q.pending) != 1 || q.pending[0].A.Pass != 1 {
+		t.Errorf("the other campus was not met: %+v", q.pending)
+	}
+	// Own-campus-only people are found behind the crowd too.
+	q = crowd(1)
+	q.join(seeker(1000, 1, ScopeOwn), t0)
+	q.join(seeker(1001, 1, ScopeAll), t0)
+	if len(q.pending) != 1 {
+		t.Error("someone wanting only this campus was not found")
+	}
+}
