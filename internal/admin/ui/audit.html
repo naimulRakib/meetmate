@@ -1,0 +1,13 @@
+{{define "title"}}Audit log{{end}}
+{{define "body"}}
+<h1>Audit log</h1>
+<p class="hint">The latest 200 admin actions. Kept for one year.</p>
+<table>
+  <thead><tr><th>Time</th><th>Action</th><th>On</th><th>Reason</th></tr></thead>
+  <tbody>
+  {{range .Data}}<tr><td>{{when .Created}}</td><td>{{step .Action}}</td><td>{{.Target}}</td><td class="text">{{.Reason}}</td></tr>
+  {{else}}<tr><td colspan="4">No actions yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}

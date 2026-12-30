@@ -1,0 +1,14 @@
+{{define "title"}}Daily totals{{end}}
+{{define "body"}}
+<h1>Daily totals</h1>
+<p class="hint">The last 30 days with activity. These are counts only.</p>
+<table>
+  <thead><tr><th>Day</th><th>Verified</th><th>Chats</th><th>Median wait for a match</th><th>Reports</th></tr></thead>
+  <tbody>
+  {{range .Data}}
+    <tr><td>{{.Day}}</td><td>{{.Verified}}</td><td>{{.Chats}}</td><td>{{if lt .MedianMatchSeconds 0}}–{{else}}{{.MedianMatchSeconds}} s{{end}}</td><td>{{.Reports}}</td></tr>
+  {{else}}<tr><td colspan="5">Nothing yet.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}

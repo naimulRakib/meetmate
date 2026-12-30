@@ -1,0 +1,21 @@
+{{define "title"}}Appeals{{end}}
+{{define "body"}}
+<h1>Open appeals: {{len .Data}}</h1>
+{{$csrf := .CSRF}}
+{{range .Data}}
+<section>
+  <h2>Pass {{.Pass}}: {{step .Ban.Kind}}, {{reason .Ban.Reason}}</h2>
+  <p>Banned {{when .Ban.Created}} until {{until .Ban.Ends}}. Appeal waiting {{waited .Created}}.</p>
+  <blockquote class="text" dir="auto">{{.Text}}</blockquote>
+  <form method="post" action="/appeals/{{.ID}}" class="decide">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label for="why{{.ID}}">Reason for the audit log</label>
+    <input id="why{{.ID}}" name="why" required maxlength="500">
+    <div class="buttons">
+      <button name="decision" value="accept">Accept and lift the ban</button>
+      <button name="decision" value="reject">Reject</button>
+    </div>
+  </form>
+</section>
+{{else}}<p>No appeals are waiting.</p>{{end}}
+{{end}}

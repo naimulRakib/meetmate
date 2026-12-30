@@ -13,8 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"meetmate/internal/admin"
+	"meetmate/internal/auth"
 	"meetmate/internal/chat"
 	"meetmate/internal/config"
+	"meetmate/internal/filter"
 	"meetmate/internal/mail"
 	"meetmate/internal/store"
 	"meetmate/internal/web"
@@ -43,7 +46,11 @@ func run() error {
 	if cfg.Dev && cfg.SMTP.Host == "" {
 		sender = mail.Terminal{Out: os.Stdout}
 	}
-	hub := chat.NewHub(db)
+	words, err := filter.Load(cfg.FilterDir)
+	if err != nil {
+		return err
+	}
+	hub := chat.NewHub(db, words)
 	app := web.New(cfg, db, sender, hub)
 
 	listener, err := net.Listen("tcp", cfg.Listen)
@@ -63,6 +70,23 @@ func run() error {
 		fmt.Printf("MeetMate listening on %s for %s\n", cfg.Listen, cfg.Origin)
 	}
 
+	var adminServer *http.Server
+	if cfg.AdminHash == "" {
+		fmt.Println("Admin is off. To turn it on: go run ./tools/admin-password")
+	} else {
+		if err := auth.ValidHash(cfg.AdminHash); err != nil {
+			return err
+		}
+		l, err := net.Listen("tcp", cfg.AdminAddr)
+		if err != nil {
+			return fmt.Errorf("admin: %w", err)
+		}
+		adminServer = &http.Server{Handler: admin.New(cfg, db, hub).Handler(), ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+		go func() { failed <- adminServer.Serve(l) }()
+		fmt.Printf("Admin: http://%s\n", l.Addr())
+	}
+
 	clean := func() {
 		app.Sweep()
 		if err := db.Cleanup(context.Background(), time.Now()); err != nil {
@@ -72,6 +96,9 @@ func run() error {
 	clean()
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
+	reload := time.NewTicker(3 * time.Second)
+	defer reload.Stop()
+	broken := ""
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 
@@ -79,6 +106,16 @@ func run() error {
 		select {
 		case <-tick.C:
 			clean()
+		case <-reload.C:
+			changed, err := words.Reload()
+			switch {
+			case err != nil && err.Error() != broken:
+				broken = err.Error()
+				log.Printf("word lists not reloaded, keeping the old ones: %v", err)
+			case changed:
+				broken = ""
+				log.Print("word lists reloaded")
+			}
 		case err := <-failed:
 			return err
 		case <-signals:
@@ -92,6 +129,9 @@ func run() error {
 			hub.Shutdown(ctx)
 			stop, done := context.WithTimeout(context.Background(), 5*time.Second)
 			defer done()
+			if adminServer != nil {
+				adminServer.Shutdown(stop)
+			}
 			if err := server.Shutdown(stop); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 				return err
 			}

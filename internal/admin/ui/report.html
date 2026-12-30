@@ -1,0 +1,49 @@
+{{define "title"}}Report {{.Data.ID}}{{end}}
+{{define "body"}}
+{{$d := .Data}}
+<h1>Report {{$d.ID}}: {{reason $d.Reason}}</h1>
+<p>{{if eq $d.Status "open"}}Waiting {{waited $d.Created}}{{if overdue $d.Created}} <strong class="late">Over 12 h</strong>{{end}}{{else}}Already {{$d.Status}}{{end}}, sent {{when $d.Created}}.</p>
+<dl>
+  <dt>Reported pass</dt><dd>{{if $d.Pass}}{{$d.Pass}}{{if $d.Campus}} ({{$d.Campus}}){{end}}{{else}}deleted{{end}}</dd>
+  <dt>Now</dt><dd>{{if $d.BannedUntil.IsZero}}not banned{{else}}<strong>banned until {{until $d.BannedUntil}}</strong>{{end}}</dd>
+  <dt>Other reports about this pass</dt><dd>{{$d.Earlier}}</dd>
+  <dt>Note</dt><dd class="text">{{if $d.Note}}{{$d.Note}}{{else}}none{{end}}</dd>
+</dl>
+
+<h2>Past actions</h2>
+{{if $d.History}}<ul>{{range $d.History}}
+  <li>{{when .Created}}: {{step .Kind}}, {{reason .Reason}}{{if ne .Kind "warning"}}, until {{until .Ends}}{{if .Lifted}} (lifted){{else if .Standing}} (standing){{end}}{{end}}</li>
+{{end}}</ul>{{else}}<p>None.</p>{{end}}
+
+<h2>Transcript</h2>
+{{if $d.Transcript}}<ol class="transcript">{{range $d.Transcript}}
+  <li class="{{if eq .From "Reported"}}reported{{end}}"><b>{{.From}}</b> <span class="text" dir="auto">{{.Text}}</span></li>
+{{end}}</ol>{{else}}<p>No messages. {{if eq $d.Reason "under18"}}Under-18 holds record only that it happened.{{end}}</p>{{end}}
+
+{{if $d.Pass}}
+<h2>Decide</h2>
+<form method="post" action="/reports/{{$d.ID}}" class="decide">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="why">Reason for the audit log</label>
+  <input id="why" name="why" required maxlength="500" value="{{reason $d.Reason}}">
+  <p class="hint">A warning or ban closes every open report about this pass. Dismissing the last open one also ends an automatic suspension.</p>
+  <div class="buttons">
+    <button name="step" value="dismiss" accesskey="d">Dismiss</button>
+    <button name="step" value="warn" accesskey="w">Warn</button>
+    <button name="step" value="ban24h" accesskey="1">Ban 24 hours</button>
+    <button name="step" value="ban7d" accesskey="7">Ban 7 days</button>
+    <button name="step" value="ban30d" accesskey="3">Ban 30 days</button>
+    <button name="step" value="permanent" class="danger">Ban permanently</button>
+    {{if not $d.BannedUntil.IsZero}}<button name="step" value="lift">Lift ban</button>{{end}}
+  </div>
+</form>
+{{else}}
+<form method="post" action="/reports/{{$d.ID}}" class="decide">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label for="why">Reason for the audit log</label>
+  <input id="why" name="why" required maxlength="500" value="Pass deleted">
+  <div class="buttons"><button name="step" value="dismiss">Dismiss</button></div>
+</form>
+{{end}}
+<p><a href="/">Back to the queue</a></p>
+{{end}}

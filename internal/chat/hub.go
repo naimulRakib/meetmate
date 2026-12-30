@@ -5,12 +5,16 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"log"
 	mrand "math/rand/v2"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
+	"meetmate/internal/filter"
 	"meetmate/internal/match"
 	"meetmate/internal/store"
 )
@@ -18,6 +22,7 @@ import (
 const (
 	historySize = 50
 	holdFor     = 30 * time.Second
+	lingerFor   = 2 * time.Minute         // an ended chat can still be reported
 	typingGap   = 2500 * time.Millisecond // clients send at most every 3 s
 	Icebreakers = 8                       // the page holds the texts
 )
@@ -44,18 +49,25 @@ type out struct {
 	Text       string  `json:"text,omitempty"`
 	Reason     string  `json:"reason,omitempty"`
 	Code       string  `json:"code,omitempty"`
-	Until      int64   `json:"until,omitempty"`
+	Hidden     bool    `json:"hidden,omitempty"`
 }
 
+var (
+	ErrNoRoom   = errors.New("no such chat, or it is too old to report")
+	ErrReported = errors.New("this chat was already reported")
+)
+
 type entry struct {
-	ID   string `json:"id"`
-	Mine bool   `json:"mine"`
-	Text string `json:"text"`
+	ID     string `json:"id"`
+	Mine   bool   `json:"mine"`
+	Text   string `json:"text"`
+	Hidden bool   `json:"hidden,omitempty"`
 }
 
 type message struct {
 	from     int
 	id, text string
+	hidden   bool // mild language: shown only when tapped
 }
 
 // recentIDs remembers a sender's last message ids, so a resend is not repeated.
@@ -78,7 +90,9 @@ func (r *recentIDs) add(id string) {
 
 type room struct {
 	id         string
-	users      [2]*user
+	users      [2]*user // nil once the chat has ended
+	passes     [2]int64
+	reported   [2]bool
 	icebreaker int
 	history    [historySize]message // ring
 	count      int                  // messages ever put in the ring
@@ -102,7 +116,7 @@ func (r *room) entries(side int) []entry {
 	var list []entry
 	for i := max(0, r.count-historySize); i < r.count; i++ {
 		m := r.history[i%historySize]
-		list = append(list, entry{ID: m.id, Mine: m.from == side, Text: m.text})
+		list = append(list, entry{ID: m.id, Mine: m.from == side, Text: m.text, Hidden: m.hidden && m.from != side})
 	}
 	return list
 }
@@ -113,27 +127,32 @@ type user struct {
 	pass   int64
 	conn   *conn
 	seeker match.Seeker
-	ticket uint64 // non-zero while waiting
+	ticket uint64    // non-zero while waiting
+	since  time.Time // when this search began
 	room   *room
 	hold   *time.Timer
 }
 
 type Hub struct {
-	Hold time.Duration // how long a room waits for a dropped user
+	Hold   time.Duration // how long a room waits for a dropped user
+	Linger time.Duration // how long an ended chat stays reportable
 
 	store   store.Store
+	filter  *filter.Filter
 	matcher *match.Matcher
 
 	mu      sync.Mutex
 	users   map[int64]*user
 	tickets uint64
-	rooms   int
+	rooms   int                 // chats still going on
+	byID    map[string]*room    // going on, or ended within Linger
+	banned  map[int64]time.Time // closes the gap between a ban and a join
 	closing bool
 	drained chan struct{}
 }
 
-func NewHub(s store.Store) *Hub {
-	h := &Hub{Hold: holdFor, store: s, matcher: match.New(), users: map[int64]*user{}, drained: make(chan struct{})}
+func NewHub(s store.Store, f *filter.Filter) *Hub {
+	h := &Hub{Hold: holdFor, Linger: lingerFor, store: s, filter: f, byID: map[string]*room{}, banned: map[int64]time.Time{}, matcher: match.New(), users: map[int64]*user{}, drained: make(chan struct{})}
 	go func() {
 		for m := range h.matcher.Matches() {
 			h.matched(m)
@@ -279,7 +298,11 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 		return
 	}
 	if p.Banned(now) {
-		c.send(out{T: "error", Code: "banned", Until: p.BannedUntil.Unix()})
+		c.send(out{T: "error", Code: "banned"})
+		return
+	}
+	if reason, err := h.store.Warning(ctx, pass); err == nil && reason != "" {
+		c.send(out{T: "error", Code: "warning"}) // to be read before chatting on
 		return
 	}
 	blocked, err := h.store.Blocked(ctx, pass)
@@ -294,11 +317,17 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	switch {
 	case u == nil || u.conn != c || u.room != nil:
 		return
+	case h.banned[pass].After(now):
+		c.send(out{T: "error", Code: "banned"})
+		return
 	case h.closing:
 		c.send(out{T: "error", Code: "shutting_down"})
 		return
 	case u.ticket != 0 && !h.matcher.Leave(pass):
 		return // already matched; the room is on its way
+	}
+	if u.ticket == 0 {
+		u.since = now
 	}
 	h.tickets++
 	u.ticket = h.tickets
@@ -313,6 +342,23 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 }
 
 func (h *Hub) matched(m match.Match) {
+	waits := h.open(m)
+	if waits == nil {
+		return
+	}
+	// Daily totals only; nothing says who.
+	ctx, day := context.Background(), store.Day(time.Now())
+	err := h.store.AddStat(ctx, day, "chats", 1)
+	for _, w := range waits {
+		err = errors.Join(err, h.store.AddStat(ctx, day, store.WaitStat(int(w.Seconds())), 1))
+	}
+	if err != nil {
+		log.Printf("stats: %v", err)
+	}
+}
+
+// open makes the room for a match and returns how long each side waited.
+func (h *Hub) open(m match.Match) (waits []time.Duration) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var users [2]*user
@@ -331,26 +377,42 @@ func (h *Hub) matched(m match.Match) {
 				h.matcher.Join(u.seeker)
 			}
 		}
-		return
+		return nil
 	}
-	r := &room{id: rand.Text(), users: users, icebreaker: mrand.IntN(Icebreakers)}
+	r := &room{id: rand.Text(), users: users, passes: [2]int64{m.A.Pass, m.B.Pass}, icebreaker: mrand.IntN(Icebreakers)}
 	h.rooms++
+	h.byID[r.id] = r
 	for _, u := range users {
+		waits = append(waits, time.Since(u.since))
 		u.ticket, u.room = 0, r
 		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker})
 	}
+	return waits
 }
 
 func (h *Hub) handle(c *conn, pass int64, m in, limit *bucket) {
+	// Filtering needs no lock.
+	level := filter.Clean
+	if m.T == "msg" && utf8.RuneCountInString(m.Text) <= maxChars {
+		level = h.filter.Check(m.Text)
+	}
+	if h.locked(c, pass, m, level, limit) {
+		h.underage(c, pass)
+	}
+}
+
+// locked handles a frame and reports whether an under-18 statement still has to
+// be recorded.
+func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucket) (underage bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	u := h.users[pass]
 	if u == nil || u.conn != c {
-		return
+		return false
 	}
 	if m.T == "cancel" {
 		h.stopWaiting(u)
-		return
+		return false
 	}
 	r := u.room
 	if r == nil || m.Room != r.id {
@@ -358,33 +420,43 @@ func (h *Hub) handle(c *conn, pass int64, m in, limit *bucket) {
 		if m.T == "msg" {
 			c.send(out{T: "reject", ID: m.ID, Reason: "noroom"})
 		}
-		return
+		return false
 	}
 	side := r.side(u)
 	peer := r.users[1-side]
 	switch m.T {
 	case "msg":
 		if m.ID == "" || len(m.ID) > 64 {
-			return
+			return false
 		}
 		ack := out{T: "ack", ID: m.ID, Room: r.id}
 		if r.seen[side].set[m.ID] {
 			c.send(ack)
-			return
+			return false
 		}
 		reason := check(m.Text)
+		if reason != "empty" && reason != "long" {
+			switch level {
+			case filter.Underage: // never delivered, and the chat is over
+				h.end(r, u)
+				return true
+			case filter.Severe:
+				reason = "severe"
+			}
+		}
 		if reason == "" && !limit.take(time.Now()) {
 			reason = "rate"
 		}
 		if reason != "" {
 			c.send(out{T: "reject", ID: m.ID, Reason: reason})
-			return
+			return false
 		}
 		r.seen[side].add(m.ID)
-		r.push(message{from: side, id: m.ID, text: m.Text})
+		hidden := level == filter.Mild
+		r.push(message{from: side, id: m.ID, text: m.Text, hidden: hidden})
 		c.send(ack)
 		if peer.conn != nil {
-			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id})
+			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id, Hidden: hidden})
 		}
 	case "typing":
 		if now := time.Now(); now.Sub(r.lastTyping[side]) >= typingGap {
@@ -396,9 +468,25 @@ func (h *Hub) handle(c *conn, pass int64, m in, limit *bucket) {
 	case "next":
 		h.end(r, u)
 	}
+	return false
 }
 
-// end closes a room that leaver walked out of. Call with mu held.
+// underage records the event, never the message. The second time, the pass is
+// held until an admin has looked.
+func (h *Hub) underage(c *conn, pass int64) {
+	held, err := h.store.Underage(context.Background(), pass, time.Now())
+	if err != nil {
+		log.Printf("underage event: %v", err)
+	}
+	if held {
+		h.Restrict(pass, store.Forever)
+		return
+	}
+	c.send(out{T: "underage"})
+}
+
+// end closes a chat that leaver walked out of. Its messages stay in memory for
+// Linger, so it can still be reported. Call with mu held.
 func (h *Hub) end(r *room, leaver *user) {
 	for _, u := range r.users {
 		if u.hold != nil {
@@ -412,16 +500,111 @@ func (h *Hub) end(r *room, leaver *user) {
 			u.conn.send(out{T: "ended", Reason: "left", Room: r.id})
 		}
 	}
-	h.matcher.Release(r.users[0].pass, r.users[1].pass)
-	r.history = [historySize]message{}
+	h.matcher.Release(r.passes[0], r.passes[1])
+	r.users = [2]*user{}
+	time.AfterFunc(h.Linger, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		r.history, r.count = [historySize]message{}, 0
+		delete(h.byID, r.id)
+	})
 	h.rooms--
 	h.drainedLocked()
 }
 
-// Kick removes a pass completely, after its data was deleted.
+// member finds a chat that pass was in. Call with mu held.
+func (h *Hub) member(pass int64, roomID string) (*room, int, bool) {
+	r := h.byID[roomID]
+	if r != nil {
+		for side, p := range r.passes {
+			if p == pass {
+				return r, side, true
+			}
+		}
+	}
+	return nil, 0, false
+}
+
+// Claim takes pass's one report of a chat: the other side and the transcript as
+// the server holds it.
+func (h *Hub) Claim(pass int64, roomID string) (peer int64, lines []store.Line, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, side, ok := h.member(pass, roomID)
+	if !ok {
+		return 0, nil, ErrNoRoom
+	}
+	if r.reported[side] {
+		return 0, nil, ErrReported
+	}
+	r.reported[side] = true
+	lines = []store.Line{}
+	for _, e := range r.entries(side) {
+		from := "Reported"
+		if e.Mine {
+			from = "Reporter"
+		}
+		lines = append(lines, store.Line{From: from, Text: e.Text})
+	}
+	return r.passes[1-side], lines, nil
+}
+
+// Unclaim gives the report back after it could not be saved.
+func (h *Hub) Unclaim(pass int64, roomID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r, side, ok := h.member(pass, roomID); ok {
+		r.reported[side] = false
+	}
+}
+
+// Peer is the other side of a chat pass was in.
+func (h *Hub) Peer(pass int64, roomID string) (int64, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, side, ok := h.member(pass, roomID)
+	if !ok {
+		return 0, false
+	}
+	return r.passes[1-side], true
+}
+
+// Leave ends the chat on pass's behalf, if it is still going. The other side
+// only learns that they left.
+func (h *Hub) Leave(pass int64, roomID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if u := h.users[pass]; u != nil && u.room != nil && u.room.id == roomID {
+		h.end(u.room, u)
+	}
+}
+
+// Restrict takes a banned pass out of the queue and its chat and closes its
+// connection, at once.
+func (h *Hub) Restrict(pass int64, until time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.banned[pass] = until
+	h.drop(pass, out{T: "error", Code: "banned"})
+}
+
+// Unrestrict forgets a lifted ban.
+func (h *Hub) Unrestrict(pass int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.banned, pass)
+}
+
+// Kick removes a pass completely, after its data was deleted or its campus
+// blocked.
 func (h *Hub) Kick(pass int64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.drop(pass, out{T: "replaced"})
+}
+
+// drop must be called with mu held.
+func (h *Hub) drop(pass int64, last out) {
 	u := h.users[pass]
 	if u == nil {
 		return
@@ -431,7 +614,7 @@ func (h *Hub) Kick(pass int64) {
 		h.end(u.room, u)
 	}
 	if u.conn != nil {
-		u.conn.send(out{T: "replaced"})
+		u.conn.send(last)
 		u.conn.close()
 	}
 	delete(h.users, pass)

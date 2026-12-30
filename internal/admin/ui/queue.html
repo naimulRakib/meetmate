@@ -1,0 +1,21 @@
+{{define "title"}}Queue{{end}}
+{{define "body"}}
+<h1>Open reports: {{len .Data}}</h1>
+{{if .Notice}}<p class="notice" role="status">Done: {{step .Notice}}.</p>{{end}}
+{{if .Data}}
+<p class="hint">J and K move between reports, Enter opens one. Threats and under-18 come first, then suspended passes, then the oldest.</p>
+<table>
+  <thead><tr><th>Report</th><th>Reason</th><th>Waiting</th><th>State</th></tr></thead>
+  <tbody>
+  {{range $i, $r := .Data}}
+    <tr{{if urgent $r.Reason}} class="urgent"{{end}}>
+      <td><a data-row href="/reports/{{$r.ID}}" {{if eq $i 0}}autofocus{{end}}>Report {{$r.ID}}</a></td>
+      <td>{{reason $r.Reason}}</td>
+      <td>{{waited $r.Created}}{{if overdue $r.Created}} <strong class="late">Over 12 h</strong>{{end}}</td>
+      <td>{{if $r.Suspended}}<strong>Pass suspended</strong>{{end}}</td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p>Nothing to review. New reports appear here when you reload.</p>{{end}}
+{{end}}

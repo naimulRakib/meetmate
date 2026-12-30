@@ -20,6 +20,9 @@ type Config struct {
 	HMACKey    []byte
 	SMTP       SMTP
 	TrustProxy bool // read the client IP from X-Forwarded-For
+	FilterDir  string
+	AdminAddr  string
+	AdminHash  string // Argon2id; empty means the admin server is off
 }
 
 // Load reads path (if it exists), lets real environment variables win, and
@@ -66,6 +69,9 @@ func From(get func(string) string) (Config, error) {
 		WebDir:     or("WEB_DIR", "./web/dist"),
 		HMACKey:    []byte(get("EMAIL_HMAC_KEY")),
 		TrustProxy: get("TRUST_PROXY") == "1",
+		FilterDir:  or("FILTER_DIR", "./config/filter"),
+		AdminAddr:  or("ADMIN_ADDR", "127.0.0.1:8081"),
+		AdminHash:  get("ADMIN_PASSWORD_HASH"),
 		SMTP: SMTP{
 			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
 			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),

@@ -4,6 +4,8 @@ go 1.26.1
 
 require (
 	github.com/coder/websocket v1.8.17
+	golang.org/x/crypto v0.62.0
+	golang.org/x/term v0.49.0
 	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0
 )

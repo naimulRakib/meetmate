@@ -1,0 +1,9 @@
+{{define "title"}}Sign in{{end}}
+{{define "body"}}
+<form method="post" action="/login" class="login">
+  <h1>MeetMate admin</h1>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" required autofocus autocomplete="current-password">
+  <button class="main">Sign in</button>
+</form>
+{{end}}

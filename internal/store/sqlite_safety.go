@@ -262,11 +262,12 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
 		}{
 			{`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()},
 			{`DELETE FROM reports WHERE created_at <= ?`, old},
-			{`DELETE FROM appeals WHERE created_at <= ?`, old},
+			// The row stays with its ban, so nobody gets a second appeal; the words go.
+			{`UPDATE appeals SET text = '' WHERE created_at <= ? AND status <> 'open'`, old},
 			{`DELETE FROM audit WHERE created_at <= ?`, year},
 			{`DELETE FROM events WHERE created_at <= ?`, year},
 			{`DELETE FROM warnings WHERE created_at <= ?`, year},
-			{`DELETE FROM bans WHERE ends_at <= ?`, year},
+			{`DELETE FROM bans WHERE min(ends_at, coalesce(lifted_at, ends_at)) <= ?`, year},
 			// What is left of a deleted pass goes once nothing holds it.
 			{`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?)
 				AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reported_id = passes.id AND r.status = 'open')`, now.Unix()},

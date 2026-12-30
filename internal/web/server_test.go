@@ -47,10 +47,15 @@ func setup(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return serve(t, db, path)
+}
+
+// serve starts a server on an open database, as after a restart.
+func serve(t *testing.T, db *store.SQLite, path string) *env {
 	ts := httptest.NewUnstartedServer(nil)
 	url := "http://" + ts.Listener.Addr().String()
 	cfg := config.Config{Dev: true, Origin: url, HMACKey: bytes.Repeat([]byte("k"), 32), WebDir: t.TempDir()}
-	hub := chat.NewHub(db)
+	hub := chat.NewHub(db, words(t))
 	hub.Hold = 400 * time.Millisecond
 	mail := &inbox{codes: map[string]string{}}
 	ts.Config.Handler = New(cfg, db, mail, hub).Handler()
@@ -102,10 +107,10 @@ type client struct {
 
 type frame struct {
 	T, State, Room, ID, Text, Reason, Code string
-	PeerAway                               bool
+	PeerAway, Hidden, Held                 bool
 	History                                []struct {
-		ID, Text string
-		Mine     bool
+		ID, Text     string
+		Mine, Hidden bool
 	}
 }
 

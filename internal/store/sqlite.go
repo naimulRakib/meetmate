@@ -154,6 +154,8 @@ func (s *SQLite) Blocked(ctx context.Context, passID int64) ([]int64, error) {
 }
 
 func (s *SQLite) AddBlock(ctx context.Context, a, b int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO blocks (low_id, high_id) VALUES (?, ?)`, min(a, b), max(a, b))
+	// Nothing is added if either side has deleted itself.
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO blocks (low_id, high_id)
+		SELECT ?1, ?2 WHERE (SELECT count(*) FROM passes WHERE id IN (?1, ?2)) = 2`, min(a, b), max(a, b))
 	return err
 }

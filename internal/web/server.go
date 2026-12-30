@@ -60,6 +60,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/me", s.sameOrigin(s.deleteMe))
 	mux.HandleFunc("POST /api/otp/request", s.sameOrigin(s.requestCode))
 	mux.HandleFunc("POST /api/otp/verify", s.sameOrigin(s.verifyCode))
+	mux.HandleFunc("POST /api/report", s.sameOrigin(s.report))
+	mux.HandleFunc("POST /api/block", s.sameOrigin(s.block))
+	mux.HandleFunc("POST /api/appeal", s.sameOrigin(s.appeal))
+	mux.HandleFunc("POST /api/warning/seen", s.sameOrigin(s.seeWarning))
 	mux.HandleFunc("GET /ws", s.sameOrigin(s.socket))
 	mux.HandleFunc("GET /api/", http.NotFound)
 	mux.HandleFunc("GET /", s.static)
@@ -136,6 +140,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	if p, _, ok := s.session(r); ok {
 		body["verified"] = true
 		body["inChat"] = s.hub.InRoom(p.ID)
+		s.standing(r, p.ID, body)
 	}
 	if n := s.hub.Online(); n >= showOnlineFrom {
 		body["online"] = n
@@ -270,6 +275,7 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, "server")
 		return
 	}
+	s.stat(r, "verified")
 	http.SetCookie(w, s.cookie(r, token, int(auth.SessionLifetime.Seconds())))
 	send(w, http.StatusOK, reply{})
 }
