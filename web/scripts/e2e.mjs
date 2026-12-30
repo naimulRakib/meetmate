@@ -116,6 +116,15 @@ try {
   assert.deepEqual(arrived, written);
   ok("12 messages written offline all arrive, once and in order");
 
+  const log = a.page.locator(".messages");
+  await log.evaluate((el) => (el.scrollTop = 0));
+  await a.page.waitForTimeout(1200);
+  await b.say("নিচে নতুন কথা");
+  await a.press("নতুন message দেখো");
+  await a.page.waitForTimeout(100);
+  assert.ok(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5));
+  ok("reading older messages is not interrupted; a button leads to the new one");
+
   await b.page.reload();
   await b.page.getByRole("textbox").waitFor();
   await b.see("কেমন আছ?");
@@ -140,7 +149,28 @@ try {
   assert.equal(await a.page.getByRole("textbox").count(), 0);
   ok("after Next both are searching, and are not matched with each other again");
 
+  const [c, d] = [await user("C"), await user("D")];
   await a.press("বাতিল করো");
+  await b.press("বাতিল করো");
+  await verify(c, "carol@du.ac.bd");
+  await verify(d, "dave@du.ac.bd");
+  for (const u of [c, d]) await u.press("খোঁজা শুরু করো");
+  for (const u of [c, d]) await u.page.getByRole("textbox").waitFor();
+  await Promise.all([c, d].map((u) => u.page.getByRole("button", { name: /^Next/ }).click()));
+  for (const u of [c, d]) await u.see("একজনকে খুঁজছি");
+  ok("both pressing Next: both are searching, neither is told the other left");
+
+  await d.press("বাতিল করো");
+  await c.context.clearCookies();
+  await c.page.route("**/api/otp/request", (r) => r.fulfill({ status: 400, json: { error: "something_new" } }));
+  await c.page.reload();
+  await c.press("Chat শুরু করো");
+  await c.page.locator("#email").fill("carol@du.ac.bd");
+  await c.page.getByRole("checkbox").check();
+  await c.press("Code পাঠাও");
+  await c.see("আমাদের দিকে সমস্যা হয়েছে।");
+  ok("an error the page does not know still gets a plain answer");
+
   await a.press("Chat শুরু করো");
   await a.see("একজনকে খুঁজছি");
   ok("a returning user reaches matching in one tap");

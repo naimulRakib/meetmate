@@ -110,6 +110,7 @@ const bn = {
   home: "Home-এ ফিরে যাও",
   peerAway: "অপরজনের সংযোগ কেটে গেছে। ৩০ সেকেন্ড অপেক্ষা করছি।",
   offline: "সংযোগ কেটে গেছে, ফিরিয়ে আনছি… না-যাওয়া message নিজে থেকেই যাবে।",
+  seeNew: "নতুন message দেখো",
   restoring: "তোমার chat ফিরিয়ে আনছি…",
   stopping: "Server বন্ধ হবে। এই chat সর্বোচ্চ ৫ মিনিট চলবে।",
   reject_link: "Link আর phone number পাঠানো যায় না। ওটা বাদ দিয়ে আবার পাঠাও।",
@@ -307,6 +308,7 @@ const en: Record<Key, string> = {
   home: "Back to Home",
   peerAway: "They lost the connection. Waiting 30 seconds.",
   offline: "Connection lost, reconnecting… Unsent messages will go by themselves.",
+  seeNew: "See new message",
   restoring: "Bringing your chat back…",
   stopping: "The server is stopping. This chat can go on for up to 5 minutes.",
   reject_link: "Links and phone numbers can’t be sent. Remove it and send again.",
@@ -430,6 +432,9 @@ export function num(lang: Lang, value: number | string): string {
   const s = String(value);
   return lang === "bn" ? s.replace(/[0-9]/g, (d) => "০১২৩৪৫৬৭৮৯"[+d]) : s;
 }
+
+/** The text for a server error code; one we do not know is a problem on our side. */
+export const errorKey = (code: string) => (`err_${code}` in dict.bn ? `err_${code}` : "err_server") as Key;
 
 export function translator(lang: Lang) {
   return (key: Key, vars: Record<string, string | number> = {}) =>

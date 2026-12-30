@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { requestCode, verifyCode, type Result } from "../api";
-import type { Key, T } from "../i18n";
+import { errorKey, type Key, type T } from "../i18n";
 import { TopBar } from "../parts";
 
 /** Keep ASCII digits only, accepting Bangla ones. */
@@ -29,7 +29,7 @@ export function Verify({ t, onBack, onDone, onRules }: {
   }, [step]);
 
   const failed = (r: Result & { ok: false }) =>
-    setError({ key: (`err_${r.error}` === "err_bad_request" ? "err_server" : `err_${r.error}`) as Key, n: r.body.left });
+    setError({ key: errorKey(r.error), n: r.body.left });
 
   async function ask(e?: Event) {
     e?.preventDefault();

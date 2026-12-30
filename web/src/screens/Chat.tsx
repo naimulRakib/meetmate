@@ -15,14 +15,28 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
   const [draft, setDraft] = useState("");
   const [countdown, setCountdown] = useState(0);
   const [dismissed, setDismissed] = useState(0); // which refusal has been answered
+  const [unseen, setUnseen] = useState(false); // something new below what is on screen
+  const atEnd = useRef(true);
   const list = useRef<HTMLDivElement>(null);
   const { messages, typing, rejected } = chat;
   const left = chat.phase === "ended";
 
-  useLayoutEffect(() => {
+  function toEnd() {
     const el = list.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, typing, left]);
+    atEnd.current = true;
+    setUnseen(false);
+  }
+
+  // Follow the chat, but leave someone reading older messages where they are.
+  const last = messages.at(-1);
+  useLayoutEffect(() => {
+    if (atEnd.current || last?.mine) toEnd();
+    else if (last) setUnseen(true);
+  }, [last?.id]);
+  useLayoutEffect(() => {
+    if (atEnd.current) toEnd();
+  }, [typing, left, unseen]);
 
   // Give a refused message back to edit, unless something new is being typed.
   useLayoutEffect(() => {
@@ -30,8 +44,9 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
     if (rejected && rejected.reason !== "severe") setDraft((d) => d || rejected.text);
   }, [rejected?.n]);
 
+  // The other side left while "Next" was counting down: go on to the next chat.
   useEffect(() => {
-    if (left) setCountdown(0);
+    if (left && countdown > 0) onNext();
   }, [left]);
 
   useEffect(() => {
@@ -74,7 +89,12 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
           : banner && t(banner)}
       </p>
 
-      <div class="messages" ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}>
+      <div class="messages" ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          if (atEnd.current) setUnseen(false);
+        }}>
         <div class="messages-inner">
           {!chat.restoring && (
             <div class="icebreaker">
@@ -101,6 +121,7 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
       </div>
 
       <div class="dock">
+        {unseen && <button class="btn-text start" onClick={toEnd}>{t("seeNew")}</button>}
         {left ? (
           <div class="ended" role="status">
             <h2>{t(chat.closedEnd ? "closedEnd" : "left")}</h2>
