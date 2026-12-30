@@ -65,7 +65,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	server := &http.Server{Handler: app.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute} // a WebSocket is free of these once open
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(listener) }()
 

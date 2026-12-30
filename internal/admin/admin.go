@@ -156,11 +156,8 @@ func (s *Server) Handler() http.Handler {
 			return
 		}
 		if r.Method == http.MethodPost {
-			scheme := "http://"
-			if r.TLS != nil || s.cfg.TrustProxy {
-				scheme = "https://"
-			}
-			if r.Header.Get("Origin") != scheme+r.Host {
+			// http is normal here: the page is opened locally or over an SSH tunnel.
+			if o := r.Header.Get("Origin"); o != "http://"+r.Host && o != "https://"+r.Host {
 				http.Error(w, "wrong origin", http.StatusForbidden)
 				return
 			}

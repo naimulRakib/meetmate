@@ -57,9 +57,8 @@ type safetyForm struct {
 // member reads the form of a signed-in person.
 func (s *Server) member(w http.ResponseWriter, r *http.Request) (store.Pass, safetyForm, bool) {
 	var f safetyForm
-	p, _, ok := s.session(r)
+	p, _, ok := s.signedIn(w, r)
 	if !ok {
-		fail(w, http.StatusUnauthorized, "unauthorized")
 		return p, f, false
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&f) != nil {

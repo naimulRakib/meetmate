@@ -54,9 +54,24 @@ func hasPhone(s string) bool {
 	return false
 }
 
+// blank reports whether nothing in s can be seen. Some characters count as
+// letters or symbols but draw nothing.
+func blank(s string) bool {
+	for _, r := range s {
+		switch r {
+		case '\u115f', '\u1160', '\u3164', '\uffa0', '\u2800':
+			continue
+		}
+		if !unicode.IsSpace(r) && !unicode.In(r, unicode.C, unicode.M) {
+			return false
+		}
+	}
+	return true
+}
+
 // check returns why a message may not be sent, or "" when it may.
 func check(text string) string {
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" {
+	if !utf8.ValidString(text) || blank(text) {
 		return "empty"
 	}
 	if utf8.RuneCountInString(text) > maxChars {

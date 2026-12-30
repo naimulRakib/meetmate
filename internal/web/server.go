@@ -110,21 +110,35 @@ func (s *Server) clientIP(r *http.Request) string {
 	return host
 }
 
-// session returns the pass behind the request's cookie.
-func (s *Server) session(r *http.Request) (store.Pass, []byte, bool) {
+// session returns the pass behind the request's cookie, or ok false when there is
+// none. An error means the database could not say.
+func (s *Server) session(r *http.Request) (p store.Pass, hash []byte, ok bool, err error) {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
-		return store.Pass{}, nil, false
+		return p, nil, false, nil
 	}
-	hash := auth.HashToken(c.Value)
-	p, err := s.store.SessionPass(r.Context(), hash, time.Now())
+	hash = auth.HashToken(c.Value)
+	p, err = s.store.SessionPass(r.Context(), hash, time.Now())
+	if errors.Is(err, store.ErrNotFound) {
+		return p, nil, false, nil
+	}
 	if err != nil {
-		if !errors.Is(err, store.ErrNotFound) {
-			log.Printf("session lookup: %v", err)
-		}
-		return store.Pass{}, nil, false
+		log.Printf("session lookup: %v", err)
+		return p, nil, false, err
 	}
-	return p, hash, p.CampusStatus != store.CampusBlocked
+	return p, hash, p.CampusStatus != store.CampusBlocked, nil
+}
+
+// signedIn is session for handlers that need one; it answers the request itself
+// when there is none.
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) (store.Pass, []byte, bool) {
+	p, hash, ok, err := s.session(r)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "server")
+	} else if !ok {
+		fail(w, http.StatusUnauthorized, "unauthorized")
+	}
+	return p, hash, ok
 }
 
 func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie {
@@ -137,7 +151,12 @@ func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie 
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	body := reply{"verified": false}
-	if p, _, ok := s.session(r); ok {
+	p, _, ok, err := s.session(r)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "server")
+		return
+	}
+	if ok {
 		body["verified"] = true
 		body["inChat"] = s.hub.InRoom(p.ID)
 		s.standing(r, p.ID, body)
@@ -155,9 +174,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
-	p, _, ok := s.session(r)
+	p, _, ok := s.signedIn(w, r)
 	if !ok {
-		fail(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	now := time.Now()
@@ -287,9 +305,8 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
-	p, hash, ok := s.session(r)
+	p, hash, ok := s.signedIn(w, r)
 	if !ok {
-		fail(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
 	// The Origin was checked against our exact list by sameOrigin.

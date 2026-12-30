@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -350,4 +351,35 @@ func TestNothingPrivateOnDisk(t *testing.T) {
 	if len(files) == 0 {
 		t.Fatal("no database files")
 	}
+}
+
+// A database that cannot be read is our problem: nobody is told they are signed
+// out, or that their data is deleted.
+func TestDatabaseErrorIsNotSignedOut(t *testing.T) {
+	e := setup(t)
+	a := e.person("a@du.ac.bd")
+	exec := func(query string) {
+		db, err := sql.Open("sqlite", e.path)
+		if err == nil {
+			_, err = db.Exec(query)
+			db.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`ALTER TABLE sessions RENAME TO hidden`)
+	if s, body, _ := e.call("GET", "/api/me", a.cookie, "", ""); s != 500 {
+		t.Error("me", s, body)
+	}
+	if s, body, _ := e.call("DELETE", "/api/me", a.cookie, e.url, ""); s != 500 {
+		t.Error("delete", s, body)
+	}
+	a.join()
+	if f := a.next("error"); f.Code != "busy" {
+		t.Error("join", f)
+	}
+	exec(`ALTER TABLE hidden RENAME TO sessions`)
+	a.join()
+	a.next("waiting")
 }

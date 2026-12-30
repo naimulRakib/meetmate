@@ -12,9 +12,10 @@ func TestProductionRules(t *testing.T) {
 		t.Error("dev mode with a key must start")
 	}
 	for name, m := range map[string]map[string]string{
-		"no key":    {"MEETMATE_DEV": "1"},
-		"no sender": {"EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
-		"http":      {"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "http://x.example"},
+		"no key":     {"MEETMATE_DEV": "1"},
+		"no sender":  {"EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
+		"public dev": {"MEETMATE_DEV": "1", "EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
+		"http":       {"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "http://x.example"},
 	} {
 		if load(m) == nil {
 			t.Errorf("%s: must refuse to start", name)
@@ -38,9 +39,13 @@ func TestProductionRules(t *testing.T) {
 
 func TestPprofOnlyLocalDev(t *testing.T) {
 	load := func(dev, addr string) error {
+		origin := "https://x.example"
+		if dev == "1" {
+			origin = "" // the two together are refused for their own reason
+		}
 		_, err := From(func(k string) string {
 			return map[string]string{"MEETMATE_DEV": dev, "PPROF_ADDR": addr, "EMAIL_HMAC_KEY": "0123456789012345678901234567890123456789",
-				"SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "https://x.example", "OPERATOR_NAME": "o", "CONTACT_EMAIL": "c@x.example"}[k]
+				"SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": origin, "OPERATOR_NAME": "o", "CONTACT_EMAIL": "c@x.example"}[k]
 		})
 		return err
 	}

@@ -99,6 +99,10 @@ func From(get func(string) string) (Config, error) {
 			return c, errors.New("PPROF_ADDR works only in dev mode and only on 127.0.0.1")
 		}
 	}
+	if c.Dev && strings.HasPrefix(c.Origin, "https://") {
+		// Dev mode prints codes and relaxes the cookie.
+		return c, errors.New("MEETMATE_DEV=1 is only for your own computer: remove it, or remove the https APP_ORIGIN")
+	}
 	if !c.Dev {
 		if strings.TrimSpace(c.Operator) == "" || strings.TrimSpace(c.Contact) == "" {
 			return c, errors.New("set OPERATOR_NAME and CONTACT_EMAIL in .env: people must know who runs this and how to reach them")

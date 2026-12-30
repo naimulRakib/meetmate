@@ -377,6 +377,11 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	// Read bans and blocks fresh, outside the lock.
 	now := time.Now()
 	p, err := h.store.SessionPass(ctx, session, now)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		log.Printf("join: %v", err)
+		c.send(out{T: "error", Code: "busy"}) // the page asks again
+		return
+	}
 	if err != nil || p.CampusStatus == store.CampusBlocked {
 		c.send(out{T: "error", Code: "unauthorized"})
 		return

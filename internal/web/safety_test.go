@@ -651,3 +651,23 @@ func TestAdminStream(t *testing.T) {
 	e.report(a, room, "threat")
 	wait(`data: {"open":1,"urgent":[1]}`)
 }
+
+// Behind a proxy the public site is https, but the admin page is still opened
+// over a local tunnel as http.
+func TestAdminThroughTunnelWithTrustProxy(t *testing.T) {
+	e := setup(t)
+	ts := httptest.NewUnstartedServer(nil)
+	cfg := config.Config{TrustProxy: true, AdminAddr: ts.Listener.Addr().String(), AdminHash: auth.HashPassword(password)}
+	ts.Config.Handler = admin.New(cfg, e.db, e.hub).Handler()
+	ts.Start()
+	defer ts.Close()
+	ad := &adminClient{t, ts.URL, ts.Client()}
+	ad.http.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	form := url.Values{"password": {password}}
+	if s, _, _ := ad.do("POST", "/login", ts.URL, form); s != 303 {
+		t.Error("refused over the tunnel", s)
+	}
+	if s, _, _ := ad.do("POST", "/login", "http://evil.example", form); s != 403 {
+		t.Error("foreign origin accepted", s)
+	}
+}
