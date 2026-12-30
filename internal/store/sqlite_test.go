@@ -73,7 +73,7 @@ func TestSessionsBlocksAndDelete(t *testing.T) {
 	if rows(t, s, `SELECT count(*) FROM sessions`) != 0 || rows(t, s, `SELECT count(*) FROM blocks`) != 0 {
 		t.Fatal("sessions or blocks left behind")
 	}
-	s.Cleanup(ctx, now)
+	s.Cleanup(ctx, now.Add(DeleteGrace))
 	if rows(t, s, `SELECT count(*) FROM passes`) != 1 ||
 		rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL AND banned_until IS NOT NULL`) != 1 {
 		t.Fatal("ban remnant wrong")

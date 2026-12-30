@@ -2,6 +2,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -192,6 +193,13 @@ func (s *Server) deleteMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.Kick(p.ID)
+	// The last chat can be reported for as long as this. If the server stops
+	// first, the cleanup at the next start does it.
+	time.AfterFunc(store.DeleteGrace+time.Second, func() {
+		if err := s.store.ForgetDeleted(context.Background(), time.Now()); err != nil {
+			log.Printf("forget deleted: %v", err)
+		}
+	})
 	body := reply{}
 	if p.Banned(now) {
 		body["bannedUntil"] = p.BannedUntil.Unix()

@@ -22,6 +22,10 @@ const (
 	KeepAudit   = 365 * 24 * time.Hour
 	KeepBackups = 30 * 24 * time.Hour
 	KeepHistory = 365 * 24 * time.Hour // of a deleted pass
+
+	// DeleteGrace is how long a deleted pass is kept whatever its history: as long
+	// as its last chat can still be reported.
+	DeleteGrace = 2 * time.Minute
 )
 
 // Forever is the end of a permanent ban, or of one that waits for review.

@@ -422,3 +422,80 @@ func TestDismissingNeverEndsAnUnderageHold(t *testing.T) {
 		t.Fatal(o, err)
 	}
 }
+
+// Deleting right after abuse must not outrun the other side's block and report.
+func TestDeletingDoesNotEscapeBlockOrReport(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 5, now)
+	bad := p[1]
+	if err := s.DeleteData(ctx, bad, now); err != nil {
+		t.Fatal(err)
+	}
+	soon := now.Add(DeleteGrace - time.Second)
+	if err := s.ForgetDeleted(ctx, soon); err != nil {
+		t.Fatal(err)
+	}
+	s.AddBlock(ctx, p[0], bad)
+	var until time.Time
+	for i, by := range []int64{p[0], p[2], p[3]} {
+		until, _ = report(s, by, bad, string(rune('a'+i)), soon)
+	}
+	if until.IsZero() {
+		t.Error("three reports did not suspend a pass that had just been deleted")
+	}
+	if rows(t, s, `SELECT count(*) FROM reports WHERE reported_id IS NULL`) != 0 {
+		t.Error("a report points to nobody")
+	}
+	s.ForgetDeleted(ctx, now.Add(DeleteGrace))
+	c, _ := s.EnsureCampus(ctx, "du.ac.bd")
+	back, _ := s.SavePass(ctx, []byte("p1"), c.ID, now.Add(time.Hour))
+	if got, _ := s.Blocked(ctx, p[0]); back != bad || len(got) != 1 || got[0] != back {
+		t.Error("the block does not reach them after verifying again", back, got)
+	}
+	if r, _ := s.Restriction(ctx, back, soon); r == nil {
+		t.Error("the suspension is gone")
+	}
+}
+
+func TestDeletedKeyIsForgottenAfterTheGrace(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 2, now)
+	s.AddBlock(ctx, p[0], p[1]) // the block p0 made goes with them
+	s.DeleteData(ctx, p[0], now)
+	left := func() int { return rows(t, s, `SELECT count(*) FROM passes WHERE verified_until IS NULL`) }
+	if s.ForgetDeleted(ctx, now.Add(DeleteGrace-time.Second)); left() != 1 {
+		t.Error("forgotten too early")
+	}
+	if s.ForgetDeleted(ctx, now.Add(DeleteGrace)); left() != 0 {
+		t.Error("the key of someone with no history was kept")
+	}
+	if rows(t, s, `SELECT count(*) FROM passes`) != 1 {
+		t.Error("someone who did not delete anything was forgotten")
+	}
+}
+
+func TestUnderageStatementSurvivesDeletion(t *testing.T) {
+	s, now := open(t), time.Now()
+	p := people(t, s, 1, now)
+	s.Underage(ctx, p[0], now)
+	s.DeleteData(ctx, p[0], now)
+	s.ForgetDeleted(ctx, now.Add(time.Hour))
+	c, _ := s.EnsureCampus(ctx, "du.ac.bd")
+	back, _ := s.SavePass(ctx, []byte("p0"), c.ID, now.Add(time.Hour))
+	if held, _ := s.Underage(ctx, back, now); !held {
+		t.Error("the first statement was forgotten")
+	}
+	// A year after a single statement, nothing is left.
+	s = open(t)
+	p = people(t, s, 1, now)
+	s.Underage(ctx, p[0], now)
+	s.DeleteData(ctx, p[0], now)
+	s.Cleanup(ctx, now.Add(KeepHistory-time.Hour))
+	if rows(t, s, `SELECT count(*) FROM events`) != 1 {
+		t.Error("forgotten before the year was over")
+	}
+	s.Cleanup(ctx, now.Add(KeepHistory))
+	if rows(t, s, `SELECT count(*) FROM passes`) != 0 || rows(t, s, `SELECT count(*) FROM events`) != 0 {
+		t.Error("kept for more than a year")
+	}
+}

@@ -222,8 +222,9 @@ func (s *SQLite) AddStat(ctx context.Context, day, name string, n int) error {
 }
 
 // hasHistory is what makes a deleted pass worth remembering: a block someone
-// else made against it, a warning or a ban.
+// else made against it, an under-18 statement, a warning or a ban.
 const hasHistory = `(EXISTS (SELECT 1 FROM warnings w WHERE w.pass_id = passes.id)
+	OR EXISTS (SELECT 1 FROM events e WHERE e.pass_id = passes.id)
 	OR EXISTS (SELECT 1 FROM bans b WHERE b.pass_id = passes.id)
 	OR EXISTS (SELECT 1 FROM blocks k WHERE (k.low_id = passes.id AND k.by_high) OR (k.high_id = passes.id AND k.by_low)))`
 
@@ -236,7 +237,6 @@ func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) er
 			`UPDATE blocks SET by_low = 0 WHERE low_id = ?1`,
 			`UPDATE blocks SET by_high = 0 WHERE high_id = ?1`,
 			`DELETE FROM blocks WHERE NOT by_low AND NOT by_high AND (low_id = ?1 OR high_id = ?1)`,
-			`DELETE FROM events WHERE pass_id = ?1`,
 			`UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?1`,
 		); err != nil {
 			return err
@@ -256,20 +256,28 @@ func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) er
 				return err
 			}
 		}
-		open, err := count(ctx, tx, `SELECT count(*) FROM reports WHERE reported_id = ? AND status = 'open'`, passID)
-		if err != nil {
-			return err
-		}
-		history, err := count(ctx, tx, `SELECT count(*) FROM passes WHERE id = ? AND `+hasHistory, passID)
-		if err != nil {
-			return err
-		}
-		if !active && open == 0 && history == 0 {
-			return run(ctx, tx, id, `DELETE FROM passes WHERE id = ?1`)
-		}
+		// Not gone yet, even with no history: the other side of the last chat may
+		// be about to block or report. ForgetDeleted finishes this.
 		return run(ctx, tx, []any{passID, now.Add(KeepHistory).Unix()},
 			`UPDATE passes SET verified_until = NULL, kept_until = ?2 WHERE id = ?1`)
 	})
+}
+
+// forgetDeleted removes what is left of a deleted pass once no ban or report
+// holds it, and its year is over, or there is nothing to remember and the grace
+// has passed. kept_until is always KeepHistory after the deletion.
+func forgetDeleted(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	return run(ctx, tx, []any{now.Unix(), now.Add(KeepHistory - DeleteGrace).Unix()},
+		`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?1)
+			AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reported_id = passes.id AND r.status = 'open')
+			AND (coalesce(kept_until, 0) <= ?1 OR (kept_until <= ?2 AND NOT `+hasHistory+`))`)
+}
+
+func (s *SQLite) ForgetDeleted(ctx context.Context, now time.Time) error {
+	if err := s.tx(ctx, func(tx *sql.Tx) error { return forgetDeleted(ctx, tx, now) }); err != nil {
+		return err
+	}
+	return s.emptyLog(ctx)
 }
 
 func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
@@ -291,17 +299,12 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
 			{`DELETE FROM events WHERE created_at <= ?`, year},
 			{`DELETE FROM warnings WHERE created_at <= ?`, year},
 			{`DELETE FROM bans WHERE min(ends_at, coalesce(lifted_at, ends_at)) <= ?`, year},
-			// What is left of a deleted pass goes once no ban or report holds it,
-			// and its year is over or there is nothing to remember.
-			{`DELETE FROM passes WHERE verified_until IS NULL AND (banned_until IS NULL OR banned_until <= ?1)
-				AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.reported_id = passes.id AND r.status = 'open')
-				AND (coalesce(kept_until, 0) <= ?1 OR NOT ` + hasHistory + `)`, now.Unix()},
 		} {
 			if _, err := tx.ExecContext(ctx, step.query, step.before); err != nil {
 				return err
 			}
 		}
-		return nil
+		return forgetDeleted(ctx, tx, now)
 	})
 	if err != nil {
 		return err

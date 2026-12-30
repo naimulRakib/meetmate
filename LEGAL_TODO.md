@@ -40,7 +40,8 @@ outside testing uses the app.
 15. "Delete my data" keeps the pass key while a ban is running, and keeps a
     waiting report up to 90 days. Is that allowed?
 16. After deletion we keep, for 1 year, the blocks others made against the
-    person and their warnings and bans, with the pass key and campus, and
+    person, their warnings and bans, and the fact that they said they are under
+    18, with the pass key and campus, and
     restore them if the same address verifies again. Is this allowed after a
     deletion request? Is 1 year right?
 17. Backups hold deleted data for up to 30 days. Is saying so enough?
@@ -60,3 +61,8 @@ outside testing uses the app.
     optional, never checked, and kept only on their phone and in server memory.
     Does this need separate consent? Is choosing by gender allowed, and is
     saying "we don't check it" enough if someone lies?
+
+## The two minutes after deletion
+24. After "Delete my data" the pass key and campus stay for 2 minutes even with
+    no history, so the last chat can still be reported or blocked. Is that short
+    delay allowed if the confirmation says so, as it does now?

@@ -87,9 +87,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - `secure_delete` is on and the write-ahead log is emptied at each cleanup: deleted text must leave the disk.
 - A database error is "server"/"busy", never "unauthorized": the page treats that as signed out.
 - Use new migrations, never edit old ones. The database is backed up before migrating.
-- Each block records who made it. "Delete my data" removes sessions, events and the blocks that pass made.
-  Blocks made by others against it, and its warnings and bans, stay with the pass key (and campus) for 1 year
-  and return if the same email verifies again. An active ban or open report keeps the pass until it is over
+- Each block records who made it. "Delete my data" removes sessions and the blocks that pass made.
+  The pass key and campus stay 2 more minutes (`DeleteGrace`), so the last chat can still be blocked or reported.
+  Blocks made by others against it, its under-18 events, warnings and bans, stay with the key (and campus) for
+  1 year and return if the same email verifies again. With none of these it is erased after the 2 minutes. An active ban or open report keeps the pass until it is over
   (reports 90 days at most). Say this in the confirmation and the privacy policy.
 
 ## Matcher

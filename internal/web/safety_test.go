@@ -698,3 +698,39 @@ func TestGenderWishes(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletingRightAfterAbuse(t *testing.T) {
+	e := setup(t)
+	victim, bad := e.person("a@du.ac.bd"), e.person("b@du.ac.bd")
+	room := match(victim.client, bad.client)
+	say(bad, victim, room, "1", "nasty words")
+	if s, _, _ := e.call("DELETE", "/api/me", bad.cookie, e.url, ""); s != 200 {
+		t.Fatal("delete", s)
+	}
+	victim.next("ended")
+	if s, m := e.report(victim, room, "harassment"); s != 200 {
+		t.Fatal("report", s, m)
+	}
+	if e.sql(`SELECT count(*) FROM reports WHERE reported_id IS NOT NULL`) != "1" || e.sql(`SELECT count(*) FROM blocks`) != "1" {
+		t.Fatal("the report or block lost its target")
+	}
+	// The same address verified again; through the store, as a second code within
+	// a minute is refused.
+	ctx, later := context.Background(), time.Now().Add(time.Hour)
+	c, _ := e.db.EnsureCampus(ctx, "du.ac.bd")
+	pass, err := e.db.SavePass(ctx, auth.PassKey(bytes.Repeat([]byte("k"), 32), "b@du.ac.bd"), c.ID, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, hash := auth.NewToken()
+	if err := e.db.CreateSession(ctx, hash, pass, later); err != nil {
+		t.Fatal(err)
+	}
+	again := person{e.dial(cookieName + "=" + token), ""}
+	again.next("ready")
+	victim.join()
+	victim.next("waiting")
+	again.join()
+	again.next("waiting")
+	silent(again.client, "matched with the person who blocked them")
+}
