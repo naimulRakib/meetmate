@@ -8,7 +8,7 @@ test (phase 3). Nothing is deployed.
 
 ## You need
 
-- [Go](https://go.dev/dl/) 1.26 or newer
+- [Go](https://go.dev/dl/) 1.26 or newer. The project needs 1.26.12, which has security fixes; an older Go downloads it by itself
 - [Node.js](https://nodejs.org/) 22.12 or newer (includes npm)
 - An internet connection the first time, to download packages
 
