@@ -80,6 +80,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - blocks(low_id, high_id, pk both, check low_id < high_id)
 - reports(id, reporter_id, reported_id, reason, transcript, status, created_at), partial index on created_at where status = 'open'
 - Matcher respects blocks and banned_until.
+- `secure_delete` is on and the write-ahead log is emptied at each cleanup: deleted text must leave the disk.
+- A database error is "server"/"busy", never "unauthorized": the page treats that as signed out.
 - Use new migrations, never edit old ones. The database is backed up before migrating.
 - Each block records who made it. "Delete my data" removes sessions, events and the blocks that pass made.
   Blocks made by others against it, and its warnings and bans, stay with the pass key (and campus) for 1 year
@@ -92,6 +94,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Both users' scopes must agree. "Other campuses" rotates across other campus queues so the own campus
   cannot fill the window and starve them.
 - Interests: uint64 bitmask, overlap = popcount(a & b).
+- Only people whose scope and campus fit are candidates, so those who never fit hide nobody.
 - Check at most 32 longest-waiting candidates. Skip self, blocked pairs, anyone in either user's last 20 partners.
 - First 3 s a user with interests needs 1 in common; after that any allowed partner.
   Score = overlap*10 + candidate's waiting seconds.
@@ -102,6 +105,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 ## Chat
 - Text only, max 1,000 chars. Block links and phone numbers, including Bangla digits. Token-bucket per connection.
 - Client message ids, server acks, no duplicates on resend. Show a sent message instantly.
+- The page sends from an outbox, in order and just under the server's rate; "rate" means try again later.
 - Typing signal at most every 3 s. Ping every 25 s.
 - On disconnect hold the room 30 s, reconnect automatically, then end.
 - Last 50 messages per room in a RAM ring buffer, freed at the end.
@@ -123,6 +127,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Filter: NFKC, zero-width removal, repeats, letter-number swaps, Aho-Corasick, whole words; Bangla,
   Banglish, English. Mild arrives hidden ("দেখতে চাপো"), severe is not delivered and the sender is told.
   Lists in `config/filter/*.txt`, reloaded without a restart.
+- An exception ("when I was 16") excuses only its own phrase, never the rest of the message.
 - Saying you are under 18: not delivered, chat ends; second time holds the pass until review. Record only
   the event. Never log message text, filtered or not.
 - Admin steps: warning, 24 h, 7 days, 30 days, permanent. A ban closes connections and waiting in every tab.
@@ -138,6 +143,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 
 ## Dev mode (MEETMATE_DEV=1)
 - Print OTPs in terminal, allow non-Secure cookie over http, allow the LAN address as Origin; print LAN URL at startup.
+- Refuse to start in dev mode with an https APP_ORIGIN.
 - Without it keep every production rule; refuse to start with no real email sender or no EMAIL_HMAC_KEY.
 - Every setting that changes when going online lives in `.env` and is listed in README "Going online later". Don't build it.
 

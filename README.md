@@ -107,7 +107,8 @@ The word lists are a small starter set. Expect misses and extend them.
 it to `meetmate.db.backup-v<old version>-<time>` beside it and prints the path.
 To go back: stop the server, delete `meetmate.db-wal` and `meetmate.db-shm`, put
 the copy in place of `meetmate.db`, and run the older code. Cleanup runs every
-hour and removes backups older than 30 days.
+hour and removes backups older than 30 days. Deleted data is overwritten in the
+file, not only unlinked.
 
 ## Test it
 
@@ -125,6 +126,13 @@ Browser test and screenshots need Google Chrome installed:
     npm run build
     npm run e2e      # chat flow, then report, ban, verify again, appeal (about 2 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
+
+After `npx playwright install firefox webkit`, put `BROWSER=firefox` or
+`BROWSER=webkit` in front to use those. `SIZES=320x568,768x1024` checks other
+sizes, and `PORT_OFFSET=1000` lets two runs go side by side.
+
+[QA_REPORT.md](QA_REPORT.md) lists what was found and fixed;
+[HUMAN_TEST.md](HUMAN_TEST.md) is a 20-minute test for six people with phones.
 
 Screenshots go to `screenshots/app/` (360, 390, 1280 px) and `screenshots/safety/`
 (360 and 390 px, admin at 1280 px), in Bangla and English.
@@ -164,7 +172,11 @@ Not built or tried yet. These are the settings that change, all in `.env`:
 | `OPERATOR_NAME`, `CONTACT_EMAIL` | optional | required |
 | `OPEN_HOURS`, `OPEN_TIMEZONE` | empty | as you choose |
 
-Without `MEETMATE_DEV=1` the server refuses to start unless there is a key, a mail
+Over the tunnel use Chrome or Firefox for the admin pages: outside dev mode the
+login cookie is Secure, and Safari does not keep such a cookie on `127.0.0.1`.
+
+With both `MEETMATE_DEV=1` and an `https` origin the server refuses to start.
+Without `MEETMATE_DEV=1` it refuses to start unless there is a key, a mail
 sender and an `https` origin. It speaks plain HTTP, so a reverse proxy must add
 TLS and pass WebSocket upgrades for `/ws`. Raise the open-file limit
 (`ulimit -n`) well above the expected number of connections.
