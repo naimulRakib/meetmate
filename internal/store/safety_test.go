@@ -229,6 +229,12 @@ func TestCleanupDates(t *testing.T) {
 		p[1], Forever.Unix(), now.Add(-KeepAudit).Unix())
 	s.db.Exec(`INSERT INTO bans (pass_id, kind, reason, created_at, ends_at) VALUES (?,'ban','x',0,?)`, p[2], Forever.Unix())
 	s.db.Exec(`INSERT INTO appeals (ban_id, text, status, created_at) VALUES (2,'words','rejected',?)`, now.Add(-KeepReports).Unix())
+	// A permanent ban lifted long ago goes; a standing one keeps its appeal row,
+	// without the words, so there is no second appeal.
+	s.db.Exec(`INSERT INTO bans (pass_id, kind, reason, created_at, ends_at, lifted_at) VALUES (?,'ban','x',0,?,?)`,
+		p[1], Forever.Unix(), now.Add(-KeepAudit).Unix())
+	s.db.Exec(`INSERT INTO bans (id, pass_id, kind, reason, created_at, ends_at) VALUES (50,?,'ban','x',0,?)`, p[2], Forever.Unix())
+	s.db.Exec(`INSERT INTO appeals (ban_id, text, status, created_at) VALUES (50,'words','rejected',?)`, now.Add(-KeepReports).Unix())
 	old := s.path + backupSuffix + "old"
 	fresh := s.path + backupSuffix + "fresh"
 	for file, age := range map[string]time.Duration{old: KeepBackups, fresh: KeepBackups - time.Hour} {
@@ -244,6 +250,8 @@ func TestCleanupDates(t *testing.T) {
 		`SELECT count(*) FROM audit`:                       1,
 		`SELECT count(*) FROM audit WHERE reason = 'new'`:  1,
 		`SELECT count(*) FROM sessions`:                    1,
+		`SELECT count(*) FROM bans`:                        1,
+		`SELECT count(*) FROM appeals WHERE text = ''`:     1,
 	} {
 		if got := rows(t, s, query); got != want {
 			t.Error(query, got, want)
