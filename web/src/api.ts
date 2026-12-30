@@ -5,7 +5,7 @@ export type Ban = {
 export type Operator = { name: string; email: string };
 export type Me = {
   verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
-  opensAt?: number; timeZone?: string; operator?: Operator; // opensAt is set only while closed
+  opensAt?: number; timeZone?: string; operator?: Operator; testLogin?: boolean; // opensAt is set only while closed
 };
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };
 
@@ -31,6 +31,7 @@ export async function me(): Promise<Me | null> {
 
 export const requestCode = (email: string, consent: boolean) => call("POST", "/api/otp/request", { email, consent });
 export const verifyCode = (email: string, code: string) => call("POST", "/api/otp/verify", { email, code });
+export const testLogin = () => call("POST", "/api/test-login");
 export const deleteData = () => call("DELETE", "/api/me");
 export const reportChat = (room: string, reason: string, note: string) => call("POST", "/api/report", { room, reason, note });
 export const blockPeer = (room: string) => call("POST", "/api/block", { room });

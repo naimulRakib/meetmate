@@ -28,6 +28,7 @@ type Config struct {
 	Hours      hours.Hours
 	Operator   string // who runs this MeetMate, shown to users
 	Contact    string // their email address
+	TestLogin  bool   // enter without a mail: dev mode only
 	Pprof      string // profiling address: dev mode on 127.0.0.1 only
 }
 
@@ -81,6 +82,7 @@ func From(get func(string) string) (Config, error) {
 		Operator:   get("OPERATOR_NAME"),
 		Contact:    get("CONTACT_EMAIL"),
 		Pprof:      get("PPROF_ADDR"),
+		TestLogin:  get("TEST_LOGIN") == "1",
 		SMTP: SMTP{
 			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
 			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),
@@ -102,6 +104,9 @@ func From(get func(string) string) (Config, error) {
 	if c.Dev && strings.HasPrefix(c.Origin, "https://") {
 		// Dev mode prints codes and relaxes the cookie.
 		return c, errors.New("MEETMATE_DEV=1 is only for your own computer: remove it, or remove the https APP_ORIGIN")
+	}
+	if c.TestLogin && !c.Dev {
+		return c, errors.New("TEST_LOGIN=1 lets anyone in without a university mail: it works only with MEETMATE_DEV=1")
 	}
 	if !c.Dev {
 		if strings.TrimSpace(c.Operator) == "" || strings.TrimSpace(c.Contact) == "" {

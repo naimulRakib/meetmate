@@ -160,6 +160,7 @@ Not built or tried yet. These are the settings that change, all in `.env`:
 | Setting | On your computer | Online |
 |---|---|---|
 | `MEETMATE_DEV` | `1` | remove it |
+| `TEST_LOGIN` | `1` shows a button to enter without a mail | remove it; the server will not start with it |
 | `EMAIL_HMAC_KEY` | made for you | a new secret of 32+ characters; back it up, never change it |
 | `APP_ORIGIN` | not needed | `https://your-domain` |
 | `LISTEN_ADDR` | `:8080` | `127.0.0.1:8080` behind a reverse proxy |

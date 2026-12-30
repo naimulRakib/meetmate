@@ -1,0 +1,90 @@
+# Load test
+
+What this computer proved about 10,000 people at once, and what it could not.
+
+**Computer:** Apple M4 (10 cores), 16 GB, macOS 15.5, on battery. The server was held to `GOMAXPROCS=2` and
+`GOMEMLIMIT=2500MiB` to resemble 2 vCPU / 4 GB. The simulated users ran on the same computer, over loopback, against a temporary
+database.
+
+    go run ./tools/loadtest -short                                            # 1,000 users, 2 minutes
+    go run ./tools/loadtest -full                                             # every stage, over 2 hours
+    go run ./tools/loadtest -users 10000 -hold 10m -drop 3000 -slow 500       # the 10,000 stage below
+    go run ./tools/loadtest -users 5000 -hold 3m -sigterm                     # stopping the server
+    go run ./tools/loadtest -verify 500                                       # 500 people verifying in a minute
+
+Everyone chats, sending about one message every 8 seconds, presses Next after about 2 minutes, and 1 in 100 chats is reported.
+60% choose all campuses, 25% their own, 15% others. Nobody chooses a gender.
+
+## Targets
+
+| Target | Limit |
+|---|---|
+| Delay the server adds to a message, 95% of messages | under 50 ms |
+| Time to a match for "সব campus" | median under 2 s, 95% under 8 s |
+| Memory | under 2.5 GB, no steady growth |
+| Messages lost, repeated or sent to the wrong room | 0, except in chats that really ended |
+| People in two rooms | 0 |
+
+The delay is only what the server adds on this computer. It is **not** what a user on a phone will feel.
+
+## Results
+
+30-minute stages, 30 December 2026, before the QA fixes:
+
+| Users | Delay 95% / 99% | Match median / 95% ("সব campus") | Messages | Lost | Peak memory | Result |
+|---|---|---|---|---|---|---|
+| 1,000 | 0.6 / 1.2 ms | 1 ms / 2.0 s | 198,963 | 0 | 104 MiB | met |
+| 5,000 | 1.0 / 4.4 ms | 1 ms / 0.3 s | 1,007,594 | 0 | 422 MiB | met |
+| 10,000, 3,000 dropped, 500 slow | 4.4 / 8.3 ms | 1 ms / 0.2 s | 1,996,413 | **12** | 830 MiB | **failed**, see below |
+| 12,000 | 5.5 / 9.6 ms | 1 ms / 0.1 s | 2,434,084 | 0 | 981 MiB | met |
+
+After the QA fixes, which changed the matcher and the database settings:
+
+| Users | Held | Delay 95% / 99% | Match median / 95% | Messages | Lost | Peak memory | Result |
+|---|---|---|---|---|---|---|---|
+| 10,000, 3,000 dropped, 500 slow | 10 min | 4.5 / 8.4 ms | 1 ms / 0.15 s | 669,398 | 0 | 825 MiB | met |
+| 12,000 | 5 min | 4.5 / 9.1 ms | 1 ms / 0.1 s | 416,008 | 0 | 959 MiB | met |
+| 5,000, then SIGTERM | 3 min | 1.0 / 4.3 ms | 1 ms / 0.24 s | 137,222 | **1** | 406 MiB | **failed**, see below |
+
+FINAL_ROWS
+
+Nobody was in two rooms, and nothing was repeated or misrouted, in any stage.
+
+- **3,000 dropped at once:** all were connected again in 1.8 to 9.0 seconds. 2,876 of 2,932 who were chatting got the same chat back.
+- **500 clients that barely read:** the server dropped them instead of storing more for them. Messages to those clients did not
+  arrive (26,235 in the 30-minute stage); they are counted separately from lost ones.
+- **500 verifications in a minute:** all succeeded. Asking for a code took 1.8 ms and using it 3.3 ms, for 95% of them.
+- **SIGTERM with 5,000 connected:** all 5,000 were told, no new match was made, the server exited after its 5 minutes, and the
+  database check was clean.
+
+## The two failures
+
+**12 messages at 10,000 users.** The server had accepted all 12, but each receiver was offline from before the message until the
+chat ended. No server could have delivered them. The tool counted them as lost because it only looked at how long after the message
+the chat ended. Now a message is excused only if one single absence of its receiver began within 2 seconds of the message and
+outlasted the chat. If the receiver came back even once, it still counts as lost. `users_test.go` covers this. The 30-minute stage was
+not repeated after the change; the 10-minute one was, and lost none.
+
+**1 message at SIGTERM.** It was sent as the server closed after its 5 minutes, and was never confirmed. The tool marked a chat as
+ended only when a user left it, not when the server stopped. Now it does both, with the same 2-second rule.
+
+No target was lowered, and no speed problem was found that needed a fix.
+
+## Matcher cost, before and after
+
+| Benchmark, 10,000 waiting | Before QA | With the starvation fix | With gender lists |
+|---|---|---|---|
+| Join and match | 0.8 µs | 1.5 µs | 1.8 µs |
+| Search and find nobody | 0.4 µs | 1.0 µs | 1.3 µs |
+| Everyone tries again (every 2 s) | 4.2 ms | 10.5 ms | 13.6 ms |
+
+It costs more and is still under 1% of one core here.
+
+## What this does not prove
+
+- Real networks, phones, mobile data, Cloudflare or any other proxy, TLS, and real mail delivery.
+- A rented server. An M4 core is much faster than a typical vCPU, so 2 of them are not 2 vCPU. Test again on the real machine.
+- `GOMEMLIMIT` is a goal for Go, not a hard limit like a 4 GB machine.
+- Many days without a restart. The longest stage was 30 minutes.
+- Uneven gender wishes with real people. With nine men looking for women for every woman, most men will wait however fast the
+  server is. Only the search speed was measured.

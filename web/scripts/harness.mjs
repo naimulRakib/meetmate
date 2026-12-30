@@ -33,7 +33,7 @@ export async function startServer(port, extra = {}) {
       LISTEN_ADDR: `127.0.0.1:${port}`, DB_PATH: join(dir, "test.db"), APP_ORIGIN: "", SMTP_HOST: "", ADMIN_ADDR: `127.0.0.1:${port + 100}`, ADMIN_PASSWORD_HASH: hash,
       FILTER_DIR: join(root, "config", "filter"),
       // Set even when empty, so the owner's own .env cannot change a test.
-      OPEN_HOURS: "", OPEN_TIMEZONE: "", OPERATOR_NAME: "", CONTACT_EMAIL: "", ...extra,
+      TEST_LOGIN: "", OPEN_HOURS: "", OPEN_TIMEZONE: "", OPERATOR_NAME: "", CONTACT_EMAIL: "", ...extra,
     },
   });
   const codes = [];

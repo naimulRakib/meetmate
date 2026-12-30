@@ -383,3 +383,31 @@ func TestDatabaseErrorIsNotSignedOut(t *testing.T) {
 	a.join()
 	a.next("waiting")
 }
+
+func TestLoginWithoutMail(t *testing.T) {
+	e := setup(t)
+	if s, _, _ := e.call("POST", "/api/test-login", "", e.url, ""); s == 200 {
+		t.Fatal("open without the setting")
+	}
+	if _, m, _ := e.call("GET", "/api/me", "", "", ""); m["testLogin"] != nil {
+		t.Fatal("offered without the setting")
+	}
+	for _, c := range []struct{ dev, on bool }{{true, true}, {false, true}, {true, false}} {
+		cfg := config.Config{Dev: c.dev, TestLogin: c.on, Origin: "http://x.example", HMACKey: bytes.Repeat([]byte("k"), 32), WebDir: t.TempDir()}
+		h := New(cfg, e.db, nil, e.hub).Handler()
+		enter := func(origin string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("POST", "/api/test-login", nil)
+			r.Header.Set("Origin", origin)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		want := c.dev && c.on
+		if w := enter("http://x.example"); (w.Code == 200) != want || (len(w.Result().Cookies()) == 1) != want {
+			t.Error(c, w.Code)
+		}
+		if w := enter("http://evil.example"); w.Code == 200 {
+			t.Error("foreign origin let in", c)
+		}
+	}
+}

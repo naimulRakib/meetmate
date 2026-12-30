@@ -10,28 +10,28 @@ Severity: **High** breaks a safety, privacy or delivery promise. **Medium** hurt
 
 | ID | Severity | Problem | Status |
 |---|---|---|---|
-| H1 | High | Ordinary words switch off the under-18 filter | open |
-| H2 | High | Two people who should match can wait for ever | open |
-| H3 | High | Messages written while offline are lost | open |
-| H4 | High | Text of deleted reports can still be read in the database file | open |
+| H1 | High | Ordinary words switch off the under-18 filter | fixed |
+| H2 | High | Two people who should match can wait for ever | fixed |
+| H3 | High | Messages written while offline are lost | fixed |
+| H4 | High | Text of deleted reports can still be read in the database file | fixed |
 | H5 | High | Deleting your data straight after abuse avoids the block, report and under-18 count | needs the owner's decision |
-| H6 | High | Go 1.26.1 has known security holes that this code reaches | open |
-| M1 | Medium | A database error looks like being signed out | open |
-| M2 | Medium | An unknown error code crashes the Verify screen | open |
-| M3 | Medium | On small screens or at 200% zoom the main Home button is off screen | open |
-| M4 | Medium | A new message pulls you away from older ones you are reading | open |
-| M5 | Medium | Dev mode starts even with a public https address | open |
-| M6 | Medium | With `TRUST_PROXY=1`, admin buttons fail over a local tunnel | open |
-| M7 | Medium | If both press Next, one of them is told the other left | open |
+| H6 | High | Go 1.26.1 has known security holes that this code reaches | fixed |
+| M1 | Medium | A database error looks like being signed out | fixed |
+| M2 | Medium | An unknown error code crashes the Verify screen | fixed |
+| M3 | Medium | On small screens or at 200% zoom the main Home button is off screen | fixed |
+| M4 | Medium | A new message pulls you away from older ones you are reading | fixed |
+| M5 | Medium | Dev mode starts even with a public https address | fixed |
+| M6 | Medium | With `TRUST_PROXY=1`, admin buttons fail over a local tunnel | fixed |
+| M7 | Medium | If both press Next, one of them is told the other left | fixed |
 | M8 | Medium | The key of someone who never returns is kept without limit | needs the owner's decision |
-| L1 | Low | A message made only of invisible characters arrives blank | open |
-| L2 | Low | The public server has no time limit for reading a request body | open |
-| L3 | Low | People of a blocked campus cannot delete their data in the app | open |
-| L4 | Low | Text such as "am.in" is refused as a link | open |
-| L5 | Low | After a server restart an open chat ends as "অপরজন চলে গেছে" | open |
-| L6 | Low | The page cache keeps files of old versions | open |
-| L7 | Low | Marking a warning as read, or "check again", fails silently when offline | open |
-| L8 | Low | `npm audit`: 6 problems (2 high) in build tools only; 0 in what users receive | open |
+| L1 | Low | A message made only of invisible characters arrives blank | fixed |
+| L2 | Low | The public server has no time limit for reading a request body | fixed |
+| L3 | Low | People of a blocked campus cannot delete their data in the app | listed, not fixed |
+| L4 | Low | Text such as "am.in" is refused as a link | listed, not fixed |
+| L5 | Low | After a server restart an open chat ends as "অপরজন চলে গেছে" | listed, not fixed |
+| L6 | Low | The page cache keeps files of old versions | listed, not fixed |
+| L7 | Low | Marking a warning as read, or "check again", fails silently when offline | listed, not fixed |
+| L8 | Low | `npm audit`: 6 problems (2 high) in build tools only; 0 in what users receive | listed, not fixed |
 
 ### H1 Under-18 filter
 Steps: send "im 16, looking for friends". Expected: not delivered, chat ends. Got: delivered.
@@ -73,14 +73,31 @@ Steps: open the page on an address the server does not list and ask for a code. 
 ### M8 Unused passes
 A pass whose 180 days are over stays in the database until its owner deletes it. The privacy policy gives no end date.
 
+## After the fixes
+
+Each fix except L2 (one server setting, no test of its own) has a test that failed before it and passes now. Everything below was run again on the fixed version, which also has the
+new gender choice and invite button.
+
+| Fix | Test |
+|---|---|
+| H1 | `TestUnderage` in `internal/filter` |
+| H2 | `TestNoStarvationForAll` in `internal/match`. A search costs more now: a full retry round of 10,000 people went from 4.2 to 13.6 ms (including the gender lists), once every 2 s |
+| H3, M2, M4, M7 | `web/scripts/e2e.mjs` |
+| H4 | `TestDeletedTextIsErasedFromDisk`, `TestUpdateErasesOldDeletions` in `internal/store` |
+| H6 | `govulncheck`: no vulnerabilities found |
+| M1, M6 | `TestDatabaseErrorIsNotSignedOut`, `TestAdminThroughTunnelWithTrustProxy` in `internal/web` |
+| M3 | layout check at 320 px |
+| M5 | `TestProductionRules` in `internal/config` |
+| L1 | `TestBlankMessages` in `internal/chat` |
+
 ## What passed
 
 | Check | Evidence |
 |---|---|
-| `go vet`, `go test -race ./...`, web build | all pass; 26.4 kB of JavaScript gzipped |
-| Browser tests in Chrome, Firefox and WebKit | 16 of 16 and 10 of 10 in each |
-| Screens at 320, 360, 390, 768 and 1280 px, Bangla and English | only M3; no clipped Bangla, overflow or weak contrast; no আপনি in the code |
-| Security script | 47 of 51: origins, forged and expired sessions, other people's rooms, replayed and broken frames, code guessing, resend abuse, admin login, CSRF, path traversal, logs. The 4 others are in the table above |
+| `go vet`, `go test -race ./...`, web build | all pass; 28.1 kB of JavaScript gzipped |
+| Browser tests in Chrome, Firefox and WebKit | 22 of 22 and 10 of 10 in each |
+| Screens at 320, 360, 390, 768 and 1280 px, Bangla and English | no clipped Bangla, overflow or weak contrast; no আপনি in the code |
+| Security script | 51 of 51 (47 before the fixes): origins, forged and expired sessions, other people's rooms, replayed and broken frames, code guessing, resend abuse, admin login, CSRF, path traversal, logs |
 | Refuses to start without a key, mail sender, https address or operator, and with pprof outside dev mode | exit code 1 each |
 | Mail server down | clear error, address not logged, may retry at once |
 | Database locked, disk full | chats go on, the report fails cleanly and works afterwards |
@@ -89,6 +106,12 @@ A pass whose 180 days are over stays in the database until its owner deletes it.
 | 100 chats in a row | browser memory 2.5 to 3.0 MB |
 | Keyboard, reduced motion, page language | every stop named, nothing moves, language set |
 | 10,000 simulated users | see [LOADTEST.md](LOADTEST.md) |
+
+## Verdict
+
+**NOT READY for a pilot.** H5 is still open and is rated High. It needs the owner's decision, because the fix keeps something for
+longer after "Delete my data". Before real students use it, a person must also do [HUMAN_TEST.md](HUMAN_TEST.md), a lawyer must read
+the drafts ([LEGAL_TODO.md](LEGAL_TODO.md)), and someone must check the emergency numbers.
 
 ## Not tested
 Real phones, real screen readers, a real mail server, real networks, a sleeping laptop, and attacks from many addresses at once.

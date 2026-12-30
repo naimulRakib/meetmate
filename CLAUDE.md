@@ -151,6 +151,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 ## Dev mode (MEETMATE_DEV=1)
 - Print OTPs in terminal, allow non-Secure cookie over http, allow the LAN address as Origin; print LAN URL at startup.
 - Refuse to start in dev mode with an https APP_ORIGIN.
+- `TEST_LOGIN=1` (owner's request) shows "Mail ছাড়া ঢোকো (শুধু test)" on Verify: a new pass each time on campus
+  `test.invalid`. Dev mode only: the route does not exist otherwise, and production refuses to start with it.
 - Without it keep every production rule; refuse to start with no real email sender or no EMAIL_HMAC_KEY.
 - Every setting that changes when going online lives in `.env` and is listed in README "Going online later". Don't build it.
 

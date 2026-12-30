@@ -2,6 +2,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log"
@@ -60,6 +61,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/me", s.sameOrigin(s.deleteMe))
 	mux.HandleFunc("POST /api/otp/request", s.sameOrigin(s.requestCode))
 	mux.HandleFunc("POST /api/otp/verify", s.sameOrigin(s.verifyCode))
+	if s.cfg.Dev && s.cfg.TestLogin {
+		mux.HandleFunc("POST /api/test-login", s.sameOrigin(s.testLogin))
+	}
 	mux.HandleFunc("POST /api/report", s.sameOrigin(s.report))
 	mux.HandleFunc("POST /api/block", s.sameOrigin(s.block))
 	mux.HandleFunc("POST /api/appeal", s.sameOrigin(s.appeal))
@@ -166,6 +170,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.cfg.Operator != "" || s.cfg.Contact != "" {
 		body["operator"] = reply{"name": s.cfg.Operator, "email": s.cfg.Contact}
+	}
+	if s.cfg.Dev && s.cfg.TestLogin {
+		body["testLogin"] = true
 	}
 	if n := s.hub.Online(); n >= showOnlineFrom {
 		body["online"] = n
@@ -279,6 +286,17 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.enter(w, r, key, domain)
+}
+
+// testLogin lets the owner try the app without a mail: a new person each time, on
+// a campus that cannot exist. The route is there only in dev mode with TEST_LOGIN.
+func (s *Server) testLogin(w http.ResponseWriter, r *http.Request) {
+	s.enter(w, r, auth.PassKey(s.cfg.HMACKey, "test:"+rand.Text()), "test.invalid")
+}
+
+// enter gives a verified person their pass and session.
+func (s *Server) enter(w http.ResponseWriter, r *http.Request, key []byte, domain string) {
 	now := time.Now()
 	c, err := s.store.EnsureCampus(r.Context(), domain)
 	if err == nil && c.Status == store.CampusBlocked {

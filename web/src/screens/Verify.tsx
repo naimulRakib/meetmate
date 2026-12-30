@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { requestCode, verifyCode, type Result } from "../api";
+import { requestCode, testLogin, verifyCode, type Result } from "../api";
 import { errorKey, type Key, type T } from "../i18n";
 import { TopBar } from "../parts";
 
@@ -7,8 +7,8 @@ import { TopBar } from "../parts";
 const digits = (s: string) =>
   s.replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x9e6)).replace(/\D/g, "").slice(0, 6);
 
-export function Verify({ t, onBack, onDone, onRules }: {
-  t: T; onBack: () => void; onDone: () => void; onRules: () => void;
+export function Verify({ t, test, onBack, onDone, onRules }: {
+  t: T; test: boolean; onBack: () => void; onDone: () => void; onRules: () => void;
 }) {
   const [step, setStep] = useState<"mail" | "code">("mail");
   const [email, setEmail] = useState("");
@@ -62,6 +62,16 @@ export function Verify({ t, onBack, onDone, onRules }: {
     document.querySelector<HTMLInputElement>("#code")?.focus();
   }
 
+  /** Only on the owner's computer, when TEST_LOGIN is on. */
+  async function skip() {
+    setBusy(true);
+    setError(null);
+    const r = await testLogin();
+    setBusy(false);
+    if (r.ok) onDone();
+    else failed(r);
+  }
+
   const problem = error && <p class="error" role="alert" id="problem">{t(error.key, { n: error.n ?? 0 })}</p>;
 
   if (step === "mail") {
@@ -84,6 +94,7 @@ export function Verify({ t, onBack, onDone, onRules }: {
               <span>{t("consent")}</span>
             </label>
             <button class="btn-primary" disabled={busy}>{busy ? t("sending_") : t("sendCode")}</button>
+            {test && <button type="button" class="btn-secondary" disabled={busy} onClick={skip}>{t("testLogin")}</button>}
           </div>
         </form>
       </main>

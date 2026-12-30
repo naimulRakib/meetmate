@@ -154,7 +154,7 @@ export function App() {
       onBack={() => setInfo(info === "menu" || screen !== "home" ? null : "menu")} />;
   }
   if (screen === "verify") {
-    return <Verify t={t} onBack={goHome} onRules={() => setInfo("menu")}
+    return <Verify t={t} test={!!who?.testLogin} onBack={goHome} onRules={() => setInfo("menu")}
       onDone={async () => {
         const m = await me(); // the same mail is the same pass, ban and all
         setWho(m ?? { verified: true });

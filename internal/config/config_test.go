@@ -12,8 +12,10 @@ func TestProductionRules(t *testing.T) {
 		t.Error("dev mode with a key must start")
 	}
 	for name, m := range map[string]map[string]string{
-		"no key":     {"MEETMATE_DEV": "1"},
-		"no sender":  {"EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
+		"no key":    {"MEETMATE_DEV": "1"},
+		"no sender": {"EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
+		"test login": {"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "https://x.example",
+			"OPERATOR_NAME": "o", "CONTACT_EMAIL": "c", "TEST_LOGIN": "1"},
 		"public dev": {"MEETMATE_DEV": "1", "EMAIL_HMAC_KEY": key, "APP_ORIGIN": "https://x.example"},
 		"http":       {"EMAIL_HMAC_KEY": key, "SMTP_HOST": "h", "SMTP_FROM": "f", "APP_ORIGIN": "http://x.example"},
 	} {
