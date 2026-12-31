@@ -75,10 +75,10 @@ Each decision closes only the report you opened. An under-18 hold ends only with
 
 ## The optional camera check
 
-After choosing "ছেলে" or "মেয়ে" (Settings or preferences) a person can tap "Camera দিয়ে দেখো".
+After choosing "ছেলে" or "মেয়ে" in Settings a person can tap "Camera দিয়ে দেখো".
 They blink twice and a small trained model guesses man or woman. About 4 MB is loaded from this
 server on the first tap, and it all runs in their browser: no picture is sent or stored. If the guess
-matches, a tick is turned on, and "মেয়ে ✓" is added to the tag the other person sees at the top of a chat, such as `BUET | মেয়ে ✓`. Only
+matches, a tick is turned on, and "মেয়ে ✓" is added to the tag the other person sees at the top of a chat, such as `Student | মেয়ে ✓`. Only
 that yes or no goes to the server, and only into its memory. No check, no tick.
 
 - A tick is a guess, not proof. A video, a fake camera or a changed page can fool it, and its accuracy
@@ -93,6 +93,18 @@ Emoji, 24 built-in GIFs, replies, reactions, take back, "seen", and longer messa
 new line). Tap a message for its actions. GIFs come from this server, so no outside service learns who
 chats; credits are in `web/public/CREDITS.txt`. Photos, files and voice are left out on purpose:
 nobody could check them before a stranger sees them.
+
+**Who sees the campus.** Someone from the same campus always does. Others see "Student", unless both turned on
+"অন্য campus-কেও আমার campus দেখাও".
+
+**Rapid fire.** The smile button, then **Game**: 8 topics with 12 questions each. Any question can be skipped. To
+change them edit `internal/ask/questions.json` (Bangla, English) and restart. Add new ones at the end of a topic.
+
+**Talk again.** After 3 messages from each side both can press "আবার কথা বলব". Only if both do, they get the same made-up
+name on Home and can look for each other for 90 days. Both must be on the site at the same time to meet.
+
+**A picture to share.** Tap your own message, then "ছবি বানাও". It holds your line and the game's question, never
+the other person's words or a campus. It is drawn in the browser and not sent to the server.
 
 **Screenshots cannot be blocked on a website.** The chat is covered for 5 seconds when a computer's
 screenshot keys are pressed, is covered in the background, and cannot be copied or printed the usual
@@ -153,7 +165,7 @@ Browser test and screenshots need Google Chrome installed:
     npm ci
     npm run build
     npm test         # the blink counter
-    npm run e2e      # chat flow, reports and bans, camera check, new chat features, three cells, light and dark (about 5 min)
+    npm run e2e      # chat flow, reports and bans, camera check, new chat features, talking again, the game, three cells, light and dark (about 6 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
 
 After `npx playwright install firefox webkit`, put `BROWSER=firefox` or

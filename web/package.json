@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "shots": "node scripts/shots.mjs && node scripts/shots-safety.mjs && node scripts/shots-hours.mjs",
     "test": "node --test scripts/blink.test.mjs",
-    "e2e": "node scripts/e2e.mjs && node scripts/safety.mjs && node scripts/face.mjs && node scripts/rich.mjs && node scripts/again.mjs && node scripts/cells.mjs && node scripts/theme.mjs"
+    "e2e": "node scripts/e2e.mjs && node scripts/safety.mjs && node scripts/face.mjs && node scripts/rich.mjs && node scripts/again.mjs && node scripts/game.mjs && node scripts/cells.mjs && node scripts/theme.mjs"
   },
   "dependencies": {
     "@vladmandic/face-api": "1.7.15",

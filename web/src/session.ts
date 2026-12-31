@@ -5,7 +5,7 @@ import type { Gender, Prefs } from "./prefs";
 
 export type Message = {
   id: string; mine: boolean; text: string; state?: "sending" | "sent"; hidden?: boolean;
-  gif?: number; re?: string; warn?: boolean; gone?: boolean; my?: Reaction; their?: Reaction;
+  gif?: number; ask?: number; re?: string; warn?: boolean; gone?: boolean; my?: Reaction; their?: Reaction;
 };
 export type Phase = "off" | "waiting" | "matched" | "chat" | "ended" | "reported" | "blocked" | "underage";
 export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut" | "closed" | "nopair";
@@ -113,7 +113,7 @@ export class Session {
     this.open();
   }
 
-  send(text: string, extra: { gif?: number; re?: string } = {}) {
+  send(text: string, extra: { gif?: number; ask?: number; re?: string } = {}) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     this.set({ messages: [...this.state.messages, { id, mine: true, text, ...extra, state: "sending" }], rejected: null });
     this.flush();
@@ -130,7 +130,7 @@ export class Session {
       if (this.tokens < 1) return this.later("flush", REFILL_MS, () => this.flush());
       this.tokens--;
       this.flying.add(m.id);
-      this.transmit({ t: "msg", room: this.state.room, id: m.id, text: m.text, gif: m.gif, re: m.re });
+      this.transmit({ t: "msg", room: this.state.room, id: m.id, text: m.text, gif: m.gif, ask: m.ask, re: m.re });
     }
   }
 
@@ -149,7 +149,7 @@ export class Session {
 
   unsend(id: string) {
     if (!this.ready) return;
-    this.change(id, { gone: true, text: "", gif: undefined, my: undefined, their: undefined });
+    this.change(id, { gone: true, text: "", gif: undefined, ask: undefined, my: undefined, their: undefined });
     this.transmit({ t: "unsend", room: this.state.room, id });
   }
 
@@ -301,7 +301,7 @@ export class Session {
         this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
         break;
       case "msg":
-        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text ?? "", hidden: f.hidden, gif: f.gif, re: f.re, warn: f.warn }], typing: false });
+        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text ?? "", hidden: f.hidden, gif: f.gif, ask: f.ask, re: f.re, warn: f.warn }], typing: false });
         break;
       case "ack":
         this.flying.delete(f.id);
@@ -326,7 +326,7 @@ export class Session {
         if (mine) this.change(f.id, { their: f.on || undefined });
         break;
       case "unsend":
-        if (mine) this.change(f.id, { gone: true, text: "", gif: undefined, warn: false, hidden: false, my: undefined, their: undefined });
+        if (mine) this.change(f.id, { gone: true, text: "", gif: undefined, ask: undefined, warn: false, hidden: false, my: undefined, their: undefined });
         break;
       case "seen":
         if (mine) this.set({ seen: f.id });
@@ -380,7 +380,7 @@ export class Session {
     if (f.state === "chat" && f.room !== this.leftRoom) {
       const history: Message[] = (f.history ?? []).map((m: any) => ({
         id: m.id, mine: m.mine, text: m.text, state: m.mine ? "sent" : undefined, hidden: m.hidden,
-        gif: m.gif, re: m.re, warn: m.warn, gone: m.gone, my: m.my, their: m.their,
+        gif: m.gif, ask: m.ask, re: m.re, warn: m.warn, gone: m.gone, my: m.my, their: m.their,
       }));
       const unsent = this.state.room === f.room
         ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))

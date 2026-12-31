@@ -77,6 +77,9 @@ async function run(a, b, lang, full) {
   await b.shot("home-waits");
   await a.see(w.nobody, 25_000);
   await a.shot("nobody");
+  // The name differs each time; the longest one must fit too.
+  await a.page.locator("h1").evaluate((h, long) => { h.firstChild.data = h.textContent.replace(/“.+”/, `“${long}”`); }, lang === "bn" ? "চুপচাপ ক্যান্টিন" : "Unknown umbrella");
+  await a.shot("nobody-long");
   await b.page.locator(".again .link-row").click();
   for (const u of [a, b]) await u.page.getByRole("textbox").waitFor();
   assert.equal(await a.page.locator(".bubble", { hasText: "hello" }).count(), 0); // nothing was kept

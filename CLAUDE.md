@@ -49,7 +49,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 
 ## Screens and copy
 - Bangla UI says তুমি everywhere, never আপনি.
-- **Home:** blank card, motto, one button "Chat শুরু করো", one line "ভার্সিটির mail দিয়ে একবার যাচাই। তারপর শুধু আড্ডা।"
+- **Home:** blank card, motto, one button "Chat শুরু করো", one line "এখানে সবাই ভার্সিটির mail দিয়ে ঢোকে। তুমিও একবার
+  যাচাই করো, তারপর শুধু আড্ডা।" (once verified: "এখানে সবাই ভার্সিটির mail দিয়ে ঢুকেছে।")
   Online count only when >= 100.
   Never say "Verified" or "যাচাই" on Home: the visitor may not be verified yet.
   Card campus line: "ক্যাম্পাস: আছে" / "Campus: Real". English motto: "No names. Real campus."
@@ -63,8 +64,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
   Plain address only, no tracking.
 - **Waiting:** "একজনকে খুঁজছি" and cancel. After 10 s with a narrower scope: "এখন কেউ নেই। সব campus-এ খুঁজব?"
   Then, 10 s later, with a gender wish: "এখন এমন কেউ নেই। যে কারো সাথে কথা বলবে?"
-- **Chat:** header tag `BUET | মেয়ে ✓` (owner's decision, 2026-12-31: campus from the verified mail, for everyone; the
-  gender only after a camera check; never department or mail), one line saying what it rests on, and the Safety button. One icebreaker at the start, message
+- **Chat:** header tag `BUET | মেয়ে ✓`. The campus only for the same campus or when both turned on `prefs.show` (default
+  off), otherwise "Student" (owner's decision, 2026-12-31). The gender only after a camera check; never department or mail, one line saying what it rests on, and the Safety button. One icebreaker at the start, message
   list, input, Next, typing state, sent state. Partner leaves: "অপরজন চলে গেছে" + "নতুন কাউকে খুঁজি".
 - **Settings:** language, preferences, "আমার data মুছুন" with a clear confirmation.
 - **Footer:** "এটি কোনো বিশ্ববিদ্যালয়ের official app নয়।"
@@ -105,6 +106,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Gender and gender wish are self-declared. They live on the phone and in server RAM only: never in the
   database, logs, reports or admin pages, nor on the other person's screen without the camera tick. "Not said" meets only those who want anyone.
   Waiting lists are split by gender and wish, so a lopsided crowd starves nobody.
+- The camera check is offered only in Settings, never on Preferences.
 - Optional camera check (owner's request, `web/src/face/`): blink twice, then a guess of man or woman, compared
   with "আমি". Trained models are served from `/face/` and run only in the browser, loaded on tap. No picture,
   or measurement is ever sent, stored or logged. A match turns on a tick (`prefs.checked`, on the device): one yes/no
@@ -128,6 +130,10 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Scams (`config/filter/scam.txt`: money through bKash/Nagad/Rocket, OTP, PIN, prizes, betting) are not delivered;
   `caution.txt` delivers with a warning line. The same text more than 3 times in a row, or a long one in more than 5 chats
   in 10 min, is refused. 5 refused scams or threats in 10 min pause writing for 5 min. Only hashes, only in RAM.
+- Rapid fire (owner's request): a Game tab beside GIF, `internal/ask/questions.json` shared by Go and the page. Only a
+  number travels (category*100+place, 1 is skip), so add only at the end. Never ask who someone is (name, hall,
+  department), nothing sexual, no self-harm, no insult to a belief. Every question can be skipped.
+- Share picture (`sharecard.tsx`): only one's own line and the game's question, drawn in the browser, never uploaded.
 - Screenshots cannot be blocked by a web page; never promise it. The page covers the chat on computer screenshot
   keys and in the background, and blocks copying and printing.
 - Text only, max 1,000 chars. Block links and phone numbers, including Bangla digits. Token-bucket per connection.
@@ -140,6 +146,13 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Bounded send queue per connection; drop slow clients.
 - Check WebSocket Origin. Render messages as text, never HTML.
 - SIGTERM: stop new matches, tell users, wait up to 5 min, exit.
+
+## Talk again
+- Offered after 3 messages from each side, and while an ended chat can be reported. Stored only when both ask: `pairs(low_id, high_id,
+  last_at)`. One who asks alone is never revealed. At most 20 each, erased 90 days after the last chat, or at once by
+  "সরাও", a block or "Delete my data".
+- The name is made up from the pair's number (`again.tsx`): changing or reordering the words renames everyone.
+- Waiting for one person is outside the queue; the other sees it on Home. Never go on to someone else without asking.
 
 ## Safety (phase 2)
 - A room's last-50 buffer stays 2 more minutes after it ends, then is freed. Written only if a report is sent.

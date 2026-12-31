@@ -69,9 +69,15 @@ outside testing uses the app.
 26. A message someone takes back is still shown to our team if the chat is
     reported. Is it enough that the privacy policy says so?
 
-27. The other person in a chat now sees the campus of everyone, and male or female
-    after a camera check. On a small campus that can point to a person. Is the
-    line under the mail box enough consent, or must showing it be a choice?
+27. The campus is shown in a chat only to someone of the same campus, or when both
+    chose to show it; male or female only after a camera check. On a small campus
+    that can still point to a person. Is this choice enough?
+28. When two people both ask to talk again, the database links their two secret
+    keys for up to 90 days after their last chat (no text, no names). It goes when
+    one removes it, blocks or deletes their data. Is the privacy policy clear enough?
+29. The game has ready questions about religion, marriage, history and darker
+    topics. Any can be skipped. Please read `internal/ask/questions.json`: could
+    any question be a legal problem?
 
 ## The two minutes after deletion
 24. After "Delete my data" the pass key and campus stay for 2 minutes even with

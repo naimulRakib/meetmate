@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"meetmate/internal/alert"
+	"meetmate/internal/ask"
 	"meetmate/internal/campus"
 	"meetmate/internal/filter"
 	"meetmate/internal/hours"
@@ -46,6 +47,7 @@ type in struct {
 	ID        string `json:"id"`
 	Text      string `json:"text"`
 	Gif       int    `json:"gif"` // instead of text
+	Ask       int    `json:"ask"` // instead of text: a question of the game, or a skip
 	Re        string `json:"re"`  // the message this answers
 	On        string `json:"on"`  // a reaction, or "" to take it back
 }
@@ -65,6 +67,7 @@ type out struct {
 	Hidden     bool    `json:"hidden,omitempty"`
 	Until      int64   `json:"until,omitempty"` // when a closing chat ends
 	Gif        int     `json:"gif,omitempty"`
+	Ask        int     `json:"ask,omitempty"`
 	Re         string  `json:"re,omitempty"`
 	On         string  `json:"on,omitempty"`
 	Warn       bool    `json:"warn,omitempty"`   // talks about money, codes or IDs
@@ -85,6 +88,7 @@ type entry struct {
 	Text   string `json:"text"`
 	Hidden bool   `json:"hidden,omitempty"`
 	Gif    int    `json:"gif,omitempty"`
+	Ask    int    `json:"ask,omitempty"`
 	Re     string `json:"re,omitempty"`
 	Warn   bool   `json:"warn,omitempty"`
 	Gone   bool   `json:"gone,omitempty"` // taken back
@@ -97,6 +101,7 @@ type message struct {
 	id, text string
 	re       string
 	gif      int
+	ask      int  // a question of the game
 	hidden   bool // mild language: shown only when tapped
 	warn     bool
 	gone     bool // taken back: the text stays for a report, but is never sent again
@@ -181,7 +186,7 @@ func (r *room) entries(side int) []entry {
 			continue
 		}
 		list = append(list, entry{ID: m.id, Mine: m.from == side, Text: m.text, Hidden: m.hidden && m.from != side,
-			Gif: m.gif, Re: m.re, Warn: m.warn && m.from != side, My: m.react[side], Their: m.react[1-side]})
+			Gif: m.gif, Ask: m.ask, Re: m.re, Warn: m.warn && m.from != side, My: m.react[side], Their: m.react[1-side]})
 	}
 	return list
 }
@@ -194,6 +199,9 @@ func (r *room) transcript(side int, marked string) []store.Line {
 		line := store.Line{From: "Reported", Text: m.text, Unsent: m.gone, Marked: m.id == marked}
 		if m.from == side {
 			line.From = "Reporter"
+		}
+		if m.ask > 0 {
+			line.Text = ask.Text(m.ask)
 		}
 		if m.gif > 0 {
 			line.Text = fmt.Sprintf("[GIF %d]", m.gif)
@@ -740,7 +748,13 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, warn bool, l
 		switch {
 		case m.Gif != 0: // one of ours, by number; nothing from outside
 			m.Text = ""
-			if m.Gif < 1 || m.Gif > gifs {
+			if m.Ask = 0; m.Gif < 1 || m.Gif > gifs {
+				return false
+			}
+			level, warn = filter.Clean, false
+		case m.Ask != 0: // the same, a question of the game
+			m.Text = ""
+			if ask.Text(m.Ask) == "" {
 				return false
 			}
 			level, warn = filter.Clean, false
@@ -764,7 +778,7 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, warn bool, l
 		if reason == "" && !limit.take(now) {
 			reason = "rate"
 		}
-		if reason == "" && m.Gif == 0 && s.spam(m.Text, r.id, now) {
+		if reason == "" && m.Gif == 0 && m.Ask == 0 && s.spam(m.Text, r.id, now) {
 			reason = "spam"
 		}
 		switch reason {
@@ -780,10 +794,10 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, warn bool, l
 		if r.find(m.Re) == nil {
 			m.Re = ""
 		}
-		r.push(message{from: side, id: m.ID, text: m.Text, hidden: hidden, gif: m.Gif, re: m.Re, warn: warn})
+		r.push(message{from: side, id: m.ID, text: m.Text, hidden: hidden, gif: m.Gif, ask: m.Ask, re: m.Re, warn: warn})
 		c.send(ack)
 		if peer.conn != nil {
-			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id, Hidden: hidden, Gif: m.Gif, Re: m.Re, Warn: warn})
+			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id, Hidden: hidden, Gif: m.Gif, Ask: m.Ask, Re: m.Re, Warn: warn})
 		}
 	case "react":
 		if to := r.find(m.ID); to != nil && !to.gone && reactions[m.On] && to.react[side] != m.On {

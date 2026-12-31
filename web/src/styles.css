@@ -180,6 +180,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
 .waiting .actions { min-height: 56px; }
 .ask { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 8px; margin-top: 8px; border-top: 1px solid var(--line); }
 /* Short phones: smaller cards while the question is open, so both buttons stay on screen. */
+@media (max-height: 600px) { .waiting.is-asking { padding-block: 8px; } }
 @media (max-height: 700px) { .is-asking .stage .card { --w: 132px; } .is-asking .stage { padding-bottom: 12px; } }
 .ask-q { font-weight: 600; font-size: var(--title); line-height: 1.45; }
 
@@ -352,6 +353,17 @@ button.bubble:disabled { opacity: 1; }
 .bubble.gone { background: none; border-style: dashed; border-color: var(--control-line); color: var(--quiet); }
 .bubble.is-gif, .bubble.is-emoji { background: none; border-color: transparent; padding: 0; }
 .bubble.is-emoji { font: 2.75rem/1.5 system-ui, sans-serif; }
+.bubble.is-ask { font-weight: 600; border: 1px solid var(--green); }
+.ask-from { display: block; font-weight: 400; color: var(--quiet); }
+.mine .ask-from { color: inherit; }
+.picker-body section > p { padding: 0 4px; }
+.game-categories { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 4px; }
+.game-head { display: flex; align-items: center; position: sticky; top: -4px; background: var(--bg); }
+.game-head h2 { flex: 1; padding: 0; }
+.game-ask { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 8px 4px; border-top: 1px solid var(--line); text-align: left; }
+.game-ask:disabled { opacity: 1; color: var(--quiet); }
+.game-ask .icon { flex: none; color: var(--green); }
+.share-card canvas { display: block; width: auto; max-width: 100%; height: min(44dvh, 420px); border-radius: var(--radius); }
 .bubble img { display: block; }
 .quote { display: block; max-height: 3.2em; overflow: hidden; margin-bottom: 4px; padding-left: 10px; border-left: 2px solid currentColor; font-size: var(--meta); }
 .given { margin: -6px 10px 0; padding: 0 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--meta); position: relative; }

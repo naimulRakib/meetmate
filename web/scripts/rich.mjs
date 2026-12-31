@@ -10,9 +10,9 @@ const ok = (s) => console.log(`ok - ${s}`);
 let n = 0;
 
 const words = {
-  bn: { start: "Chat শুরু করো", find: "খোঁজা শুরু করো", smile: "Emoji আর GIF", reply: "উত্তর দাও", back: "তুলে নাও", report: "Report করো", love: "ভালোবাসা",
+  bn: { start: "Chat শুরু করো", find: "খোঁজা শুরু করো", smile: "Emoji, GIF আর game", reply: "উত্তর দাও", back: "তুলে নাও", report: "Report করো", love: "ভালোবাসা",
     badge: ["DU", "মেয়ে", "Mail আর camera check করা"], seen: "দেখেছে", gone: "Message তুলে নেওয়া হয়েছে", caution: "সাবধান:", scam: "OTP বা PIN চাওয়া যায় না", spam: "একই message বারবার", covered: "Chat ঢাকা আছে" },
-  en: { start: "Start chatting", find: "Start looking", smile: "Emoji and GIFs", reply: "Reply", back: "Take back", report: "Report", love: "Love",
+  en: { start: "Start chatting", find: "Start looking", smile: "Emoji, GIFs and game", reply: "Reply", back: "Take back", report: "Report", love: "Love",
     badge: ["DU", "Female", "Mail verified, camera checked"], seen: "Seen", gone: "Message taken back", caution: "Careful:", scam: "You can’t ask for money", spam: "You can’t keep sending", covered: "The chat is covered" },
 };
 

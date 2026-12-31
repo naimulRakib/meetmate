@@ -99,6 +99,17 @@ func TestRichMessages(t *testing.T) {
 		t.Fatal("gif", got)
 	}
 	do(b, `"t":"msg","id":"5","gif":999`) // unknown: ignored
+	do(b, `"t":"msg","id":"5","ask":999`)
+	do(b, `"t":"msg","id":"q","ask":801,"text":"smuggled 01712345678"`)
+	b.next("ack")
+	if got := a.next("msg"); got.Ask != 801 || got.Text != "" {
+		t.Fatal("question", got)
+	}
+	do(a, `"t":"msg","id":"k","ask":1,"re":"q"`)
+	a.next("ack")
+	if got := b.next("msg"); got.Ask != 1 || got.Re != "q" {
+		t.Fatal("skip", got)
+	}
 	do(b, `"t":"react","id":"1","on":"love"`)
 	if got := a.next("react"); got.ID != "1" || got.On != "love" {
 		t.Fatal(got)
@@ -121,7 +132,7 @@ func TestRichMessages(t *testing.T) {
 
 	ready := e.dial(a.cookie).next("ready")
 	h := ready.History
-	if len(h) != 5 || h[0].Their != "love" || h[0].My != "" || !h[1].Gone || h[1].Text != "" || h[3].Gif != 3 {
+	if len(h) != 7 || h[0].Their != "love" || h[0].My != "" || !h[1].Gone || h[1].Text != "" || h[3].Gif != 3 || h[4].Ask != 801 {
 		t.Fatalf("history %+v", h)
 	}
 
@@ -130,7 +141,7 @@ func TestRichMessages(t *testing.T) {
 		t.Fatal(s)
 	}
 	got := e.sql(`SELECT transcript FROM reports`)
-	for _, want := range []string{`"text":"answer","unsent":true`, `[GIF 3]`, `"text":"you can earn trust","marked":true`} {
+	for _, want := range []string{`"text":"answer","unsent":true`, `[GIF 3]`, `[game, Dark] `, `[skipped the question]`, `"text":"you can earn trust","marked":true`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%s missing in %s", want, got)
 		}

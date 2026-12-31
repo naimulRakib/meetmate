@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AskAgain } from "../again";
+import { askText, SKIP } from "../ask";
+import { ShareCard } from "../sharecard";
 import type { Reaction } from "../emoji";
 import { CloseIcon, NextIcon, SendIcon, ShieldIcon, SmileIcon } from "../icons";
 import { Tag } from "../parts";
 import { icebreakers, num, type Key, type Lang, type T } from "../i18n";
 import type { Result } from "../api";
-import type { ChatState } from "../session";
+import type { ChatState, Message } from "../session";
 import { useShield } from "../shield";
 import { Bubble, summary } from "./Message";
 import { Picker } from "./Picker";
@@ -17,11 +19,12 @@ const refusals: Record<string, Key> = {
 };
 
 export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTyping, onAgain, onNext, onHome, onBlock, onReport }: {
-  t: T; lang: Lang; chat: ChatState; onSend: (text: string, extra?: { gif?: number; re?: string }) => void;
+  t: T; lang: Lang; chat: ChatState; onSend: (text: string, extra?: { gif?: number; ask?: number; re?: string }) => void;
   onReact: (id: string, on: Reaction) => void; onUnsend: (id: string) => void; onSeen: () => void;
   onTyping: () => void; onAgain: () => Promise<boolean>; onNext: () => void; onHome: () => void;
   onBlock: () => Promise<Result>; onReport: (reason: string, note: string, marked?: string) => Promise<Result>;
 }) {
+  const [card, setCard] = useState("");
   const [sheet, setSheet] = useState<null | "menu" | "report">(null);
   const [shown, setShown] = useState<string[]>([]); // hidden messages tapped open
   const [draft, setDraft] = useState("");
@@ -119,6 +122,12 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
     setPicker(false);
   }
 
+  // The panel stays open: the next question is one tap away.
+  function ask(n: number) {
+    if (chat.restoring) return;
+    onSend("", { ask: n });
+  }
+
   function addEmoji(e: string) {
     const el = box.current;
     const [from, to] = el ? [el.selectionStart, el.selectionEnd] : [draft.length, draft.length];
@@ -128,9 +137,14 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
   }
 
 
+  const asked = new Set(messages.flatMap((m) => (m.ask ? [m.ask] : [])));
+  // The newest question from them waits for an answer or a skip.
+  const lastAsk = messages.filter((m) => !m.mine && !m.gone && !!m.ask && m.ask !== SKIP).at(-1);
+  const open = lastAsk && !messages.some((m) => m.mine && m.re === lastAsk.id) ? lastAsk.id : "";
   const byId = new Map(messages.map((m) => [m.id, m]));
   const mine = messages.filter((m) => m.mine);
   const lastMine = mine.at(-1);
+  const theAsk = (m?: Message) => (m?.ask && m.ask !== SKIP && !m.gone ? askText(t, lang, m.ask) : "");
   // The server says which of mine they saw last.
   const seen = !!lastMine && chat.seen === lastMine.id;
 
@@ -187,6 +201,8 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
             <Bubble key={`${m.mine}${m.id}`} t={t} lang={lang} m={m} quoted={m.re ? byId.get(m.re) : undefined}
               open={tools === m.id} shown={shown.includes(m.id)} canAct={!left && !chat.offline && !chat.restoring}
               state={m === lastMine && !m.gone ? (m.state === "sending" ? "sending" : seen ? "seen" : "sent") : ""}
+              answerable={m.id === open && replyTo !== m.id}
+              onSkip={() => onSend("", { ask: SKIP, re: m.id })} onCard={() => { setTools(""); setCard(m.id); }}
               onOpen={() => setTools(tools === m.id ? "" : m.id)} onShow={() => setShown([...shown, m.id])}
               onReact={(r) => { onReact(m.id, r); setTools(""); }}
               onReply={() => { setReplyTo(m.id); setTools(""); box.current?.focus(); }}
@@ -245,11 +261,14 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
                 <SendIcon />
               </button>
             </form>
-            {picker && <Picker t={t} lang={lang} onEmoji={addEmoji} onGif={sendGif} />}
+            {picker && <Picker t={t} lang={lang} onEmoji={addEmoji} onGif={sendGif} asked={asked} onAsk={ask} />}
           </>
         )}
       </div>
 
+      {card && byId.get(card)?.text && (
+        <ShareCard t={t} line={byId.get(card)!.text} question={theAsk(byId.get(byId.get(card)!.re ?? ""))} onClose={() => setCard("")} />
+      )}
       {sheet && <SafetySheet t={t} lang={lang} start={sheet} marked={marked && summary(t, lang, byId.get(marked))} onClose={() => setSheet(null)} onBlock={onBlock} onReport={(reason, note) => onReport(reason, note, marked)} />}
     </main>
   );
