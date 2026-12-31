@@ -65,9 +65,10 @@ try {
   await b.page.getByRole("textbox").waitFor();
   const q = (u) => u.page.locator(".icebreaker-q").textContent();
   assert.equal(await q(a), await q(b));
-  assert.equal(await a.page.locator(".chat-head h1").innerText(), "Verified Campus");
-  assert.doesNotMatch(await a.page.locator(".chat-head").innerText(), /buet|du\.ac|\.bd/i);
-  ok("matched; same icebreaker; header names no campus");
+  assert.equal((await b.page.locator(".chat-head h1").innerText()).trim(), "BUET");
+  assert.equal(await a.page.locator(".tag-who").count() + await b.page.locator(".tag-who").count(), 0);
+  assert.doesNotMatch(await b.page.locator("body").innerText(), /@/);
+  ok("matched; same icebreaker; the header names the campus, no gender without a camera check, no mail");
 
   await a.say("হ্যালো! <img src=x onerror=alert(1)>");
   await b.see("হ্যালো! <img src=x onerror=alert(1)>");

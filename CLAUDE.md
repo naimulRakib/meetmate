@@ -63,7 +63,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
   Plain address only, no tracking.
 - **Waiting:** "একজনকে খুঁজছি" and cancel. After 10 s with a narrower scope: "এখন কেউ নেই। সব campus-এ খুঁজব?"
   Then, 10 s later, with a gender wish: "এখন এমন কেউ নেই। যে কারো সাথে কথা বলবে?"
-- **Chat:** header "Verified Campus" (never campus or department) and the Safety button. One icebreaker at the start, message
+- **Chat:** header tag `BUET | মেয়ে ✓` (owner's decision, 2026-12-31: campus from the verified mail, for everyone; the
+  gender only after a camera check; never department or mail), one line saying what it rests on, and the Safety button. One icebreaker at the start, message
   list, input, Next, typing state, sent state. Partner leaves: "অপরজন চলে গেছে" + "নতুন কাউকে খুঁজি".
 - **Settings:** language, preferences, "আমার data মুছুন" with a clear confirmation.
 - **Footer:** "এটি কোনো বিশ্ববিদ্যালয়ের official app নয়।"
@@ -73,7 +74,8 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
   local part, for every domain, before the pass key and OTP limits; the code goes to that address. Keep dots.
 - Accept `(?:^|\.)([a-z0-9-]+)\.(ac|edu)\.bd$`. Campus id is the registrable part (ugrad.cse.buet.ac.bd -> buet.ac.bd).
 - Also accept, with subdomains: northsouth.edu, aiub.edu, ewubd.edu, aust.edu, sust.edu, juniv.edu, iubat.edu, iut-dhaka.edu.
-- Compare campuses by full id (bu.ac.bd != bu.edu.bd).
+- Compare campuses by full id (bu.ac.bd != bu.edu.bd). `campus.Name` gives the short name for the tag; one not listed shows its
+  domain, because two can share the same letters. Preferences and Settings show people their own tag; Verify says it before the mail is sent.
 - Unknown campuses saved with status `new`. Refuse status `blocked`.
 - OTP: 6 digits from crypto/rand, hashed in RAM, 5 min expiry, 5 attempts, 60 s resend wait, 5 per email per day.
   IP limits loose (a campus may share one IP).
@@ -106,7 +108,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - Optional camera check (owner's request, `web/src/face/`): blink twice, then a guess of man or woman, compared
   with "আমি". Trained models are served from `/face/` and run only in the browser, loaded on tap. No picture,
   or measurement is ever sent, stored or logged. A match turns on a tick (`prefs.checked`, on the device): one yes/no
-  goes with `join`, lives in server RAM, and the other person sees "মেয়ে, camera check করা" (owner's decision, 2026-12-31).
+  goes with `join`, lives in server RAM, and the other person sees "মেয়ে ✓" in the tag (owner's decision, 2026-12-31).
   No check, no tick. Never in the database, logs, reports or admin pages. Always call it a guess, never "verified". Never use the model's age guess. Needs https or localhost.
 - Both users' scopes and gender wishes must agree. "Other campuses" rotates across other campus queues so the own campus
   cannot fill the window and starve them.

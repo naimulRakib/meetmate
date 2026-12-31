@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 
 	"meetmate/internal/alert"
+	"meetmate/internal/campus"
 	"meetmate/internal/filter"
 	"meetmate/internal/hours"
 	"meetmate/internal/match"
@@ -64,9 +65,10 @@ type out struct {
 	Gif        int     `json:"gif,omitempty"`
 	Re         string  `json:"re,omitempty"`
 	On         string  `json:"on,omitempty"`
-	Warn       bool    `json:"warn,omitempty"` // talks about money, codes or IDs
-	Peer       string  `json:"peer,omitempty"` // "man" or "woman", only after their camera check
-	Seen       string  `json:"seen,omitempty"` // the last of my messages they have seen
+	Warn       bool    `json:"warn,omitempty"`   // talks about money, codes or IDs
+	Peer       string  `json:"peer,omitempty"`   // "man" or "woman", only after their camera check
+	Campus     string  `json:"campus,omitempty"` // the short name of the other side's campus, from their mail
+	Seen       string  `json:"seen,omitempty"`   // the last of my messages they have seen
 }
 
 var (
@@ -131,6 +133,7 @@ type room struct {
 	count      int       // messages ever put in the ring
 	seen       [2]recentIDs
 	read       [2]string // the last message of the other side that each has seen
+	campus     [2]string // short names, shown to the other side
 	checked    [2]string // "man" or "woman" after a camera check, shown to the other side
 	lastTyping [2]time.Time
 }
@@ -202,6 +205,7 @@ type user struct {
 	conn   *conn
 	seeker match.Seeker
 	badge  string    // "man" or "woman" after a camera check
+	campus string    // short name, shown to the other side
 	ticket uint64    // non-zero while waiting
 	since  time.Time // when this search began
 	room   *room
@@ -396,7 +400,7 @@ func (h *Hub) attach(c *conn, pass int64) {
 		side := r.side(u)
 		peer := r.users[1-side]
 		ready = out{T: "ready", State: "chat", Room: r.id, Icebreaker: r.icebreaker,
-			History: r.entries(side), PeerAway: peer.conn == nil, Peer: r.checked[1-side], Seen: r.read[1-side]}
+			History: r.entries(side), PeerAway: peer.conn == nil, Peer: r.checked[1-side], Campus: r.campus[1-side], Seen: r.read[1-side]}
 		if peer.conn != nil {
 			peer.conn.send(out{T: "peer", State: "back"})
 		}
@@ -521,7 +525,7 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	u.ticket = h.tickets
 	u.seeker = match.Seeker{Pass: pass, Campus: p.CampusID, Scope: scopeOf(m.Scope),
 		Interests: m.Interests, Gender: genderOf(m.Gender), Wants: genderOf(m.Wants), Blocked: blocked, Ticket: u.ticket}
-	u.badge = ""
+	u.campus, u.badge = campus.Name(p.CampusDomain), ""
 	if m.Checked && u.seeker.Gender != match.Unsaid {
 		u.badge = m.Gender
 	}
@@ -583,10 +587,11 @@ func (h *Hub) open(m match.Match) (waits []time.Duration) {
 	h.rooms++
 	h.byID[r.id] = r
 	r.checked = [2]string{users[0].badge, users[1].badge}
+	r.campus = [2]string{users[0].campus, users[1].campus}
 	for side, u := range users {
 		waits = append(waits, time.Since(u.since))
 		u.ticket, u.room = 0, r
-		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker, Peer: r.checked[1-side]})
+		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker, Peer: r.checked[1-side], Campus: r.campus[1-side]})
 	}
 	return waits
 }

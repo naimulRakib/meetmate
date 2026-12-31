@@ -25,8 +25,18 @@ export function TopBar({ t, onBack, children }: { t: T; onBack: () => void; chil
   );
 }
 
-export function PrefsFields({ t, lang, prefs, onChange }: {
-  t: T; lang: Lang; prefs: Prefs; onChange: (p: Prefs) => void;
+/** Who someone is, as far as a chat shows it. The gender is there only after a camera check. */
+export function Tag({ t, campus, gender }: { t: T; campus: string; gender: Gender }) {
+  return (
+    <span class="tag">
+      <span class="tag-campus">{campus}</span>{" "}
+      {gender && <span class="tag-who">{t(`tag_${gender}`)}<CheckIcon /></span>}
+    </span>
+  );
+}
+
+export function PrefsFields({ t, lang, campus, prefs, onChange }: {
+  t: T; lang: Lang; campus?: string; prefs: Prefs; onChange: (p: Prefs) => void;
 }) {
   const pick = (field: "gender" | "wants", none: Key) => (
     <div class="choices">
@@ -39,6 +49,13 @@ export function PrefsFields({ t, lang, prefs, onChange }: {
   );
   return (
     <>
+      {campus && (
+        <section class="group" id="my-tag">
+          <h2>{t("myTag")}</h2>
+          <Tag t={t} campus={campus} gender={prefs.checked ? prefs.gender : ""} />
+          <p class="quiet meta">{t(prefs.checked && prefs.gender ? "myTagFull" : "myTagHint")}</p>
+        </section>
+      )}
       <fieldset class="group" id="wants">
         <legend>{t("wants")}</legend>
         {pick("wants", "anyone")}

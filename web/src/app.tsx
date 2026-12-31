@@ -162,16 +162,16 @@ export function App() {
       }} />;
   }
   if (screen === "prefs") {
-    return <Preferences t={t} lang={lang} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={search} />;
+    return <Preferences t={t} lang={lang} campus={who?.campus} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={search} />;
   }
   if (screen === "settings") {
     return (
-      <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} prefs={prefs} onPrefs={changePrefs}
+      <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} campus={who?.campus} prefs={prefs} onPrefs={changePrefs}
         onLang={changeLang} onBack={goHome} onInfo={setInfo}
         onDeleted={(banned) => {
           setPrefs(forgetPrefs());
           setNotice(banned ? "deletedBanned" : "deleted");
-          setWho({ ...who, verified: false, restriction: undefined, warning: undefined });
+          setWho({ ...who, verified: false, campus: undefined, restriction: undefined, warning: undefined });
           setScreen("home");
         }} />
     );

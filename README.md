@@ -78,7 +78,7 @@ Each decision closes only the report you opened. An under-18 hold ends only with
 After choosing "ছেলে" or "মেয়ে" (Settings or preferences) a person can tap "Camera দিয়ে দেখো".
 They blink twice and a small trained model guesses man or woman. About 4 MB is loaded from this
 server on the first tap, and it all runs in their browser: no picture is sent or stored. If the guess
-matches, a tick is turned on, and the other person in a chat sees "মেয়ে, camera check করা". Only
+matches, a tick is turned on, and "মেয়ে ✓" is added to the tag the other person sees at the top of a chat, such as `BUET | মেয়ে ✓`. Only
 that yes or no goes to the server, and only into its memory. No check, no tick.
 
 - A tick is a guess, not proof. A video, a fake camera or a changed page can fool it, and its accuracy

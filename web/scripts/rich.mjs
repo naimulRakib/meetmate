@@ -11,9 +11,9 @@ let n = 0;
 
 const words = {
   bn: { start: "Chat শুরু করো", find: "খোঁজা শুরু করো", smile: "Emoji আর GIF", reply: "উত্তর দাও", back: "তুলে নাও", report: "Report করো", love: "ভালোবাসা",
-    badge: "মেয়ে, camera check করা", seen: "দেখেছে", gone: "Message তুলে নেওয়া হয়েছে", caution: "সাবধান:", scam: "OTP বা PIN চাওয়া যায় না", spam: "একই message বারবার", covered: "Chat ঢাকা আছে", tick: "টিক চালু" },
+    badge: ["DU", "মেয়ে", "Mail আর camera check করা"], seen: "দেখেছে", gone: "Message তুলে নেওয়া হয়েছে", caution: "সাবধান:", scam: "OTP বা PIN চাওয়া যায় না", spam: "একই message বারবার", covered: "Chat ঢাকা আছে", tick: "টিক চালু" },
   en: { start: "Start chatting", find: "Start looking", smile: "Emoji and GIFs", reply: "Reply", back: "Take back", report: "Report", love: "Love",
-    badge: "Woman, camera checked", seen: "Seen", gone: "Message taken back", caution: "Careful:", scam: "You can’t ask for money", spam: "You can’t keep sending", covered: "The chat is covered", tick: "Tick is on" },
+    badge: ["DU", "Female", "Mail verified, camera checked"], seen: "Seen", gone: "Message taken back", caution: "Careful:", scam: "You can’t ask for money", spam: "You can’t keep sending", covered: "The chat is covered", tick: "Tick is on" },
 };
 
 async function person(lang, width, height, prefs) {
@@ -52,8 +52,9 @@ async function run(width, height, lang, full) {
   await a.press(w.find);
   await b.press(w.find);
   for (const u of [a, b]) await u.page.getByRole("textbox").waitFor();
-  await b.see(w.badge);
-  assert.equal(await a.page.locator(".badge").count(), 0);
+  assert.deepEqual((await b.page.locator(".who").innerText()).trim().split(/\s*\n\s*|\s(?=মেয়ে|Female)/), w.badge);
+  assert.equal(await a.page.locator(".tag-campus").innerText(), "DU");
+  assert.equal(await a.page.locator(".tag-who").count(), 0); // b made no camera check
 
   await a.say("Hello there, ki obostha?");
   await b.see("Hello there");

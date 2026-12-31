@@ -114,6 +114,7 @@ export async function check(page, label) {
       if (el.matches("button, input:not([type=radio]):not([type=checkbox]), label.row, label.check") && (r.height < 48 || r.width < 48))
         out.push(`small target: ${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
       if (el.matches(".card, .bubble") && el.scrollHeight > el.clientHeight + 1) out.push(`clipped: ${name}`);
+      if (el.matches("button") && el.scrollWidth > el.clientWidth + 1) out.push(`text spills out: ${el.textContent}`);
       if (el.matches(".actions button, .dock button") && !el.closest(".picker-body") && // the panel scrolls
          r.bottom > innerHeight + 1) out.push(`below the fold: ${el.textContent}`);
       const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());

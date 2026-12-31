@@ -4,7 +4,7 @@ export type Ban = {
 };
 export type Operator = { name: string; email: string };
 export type Me = {
-  verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
+  verified: boolean; campus?: string; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
   opensAt?: number; timeZone?: string; operator?: Operator; testLogin?: boolean; socket?: string; // opensAt is set only while closed
 };
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };

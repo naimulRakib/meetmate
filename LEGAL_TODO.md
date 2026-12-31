@@ -69,6 +69,10 @@ outside testing uses the app.
 26. A message someone takes back is still shown to our team if the chat is
     reported. Is it enough that the privacy policy says so?
 
+27. The other person in a chat now sees the campus of everyone, and male or female
+    after a camera check. On a small campus that can point to a person. Is the
+    line under the mail box enough consent, or must showing it be a choice?
+
 ## The two minutes after deletion
 24. After "Delete my data" the pass key and campus stay for 2 minutes even with
     no history, so the last chat can still be reported or blocked. Is that short

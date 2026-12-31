@@ -42,6 +42,30 @@ func TestBadgeOnlyAfterCameraCheck(t *testing.T) {
 	}
 }
 
+func TestCampusTag(t *testing.T) {
+	e := setup(t)
+	a, b := e.person("a@cse.buet.ac.bd"), e.person("b@unlisted.edu.bd")
+	if _, m, _ := e.call("GET", "/api/me", a.cookie, "", ""); m["campus"] != "BUET" {
+		t.Error("a does not see the own tag", m)
+	}
+	if _, m, _ := e.call("GET", "/api/me", "", "", ""); m["campus"] != nil {
+		t.Error("campus without a login", m)
+	}
+	a.join()
+	a.next("waiting")
+	b.join()
+	b.next("waiting")
+	if got := a.next("matched"); got.Campus != "unlisted.edu.bd" {
+		t.Error("a sees", got.Campus)
+	}
+	if got := b.next("matched"); got.Campus != "BUET" {
+		t.Error("b sees", got.Campus)
+	}
+	if got := e.dial(b.cookie).next("ready"); got.Campus != "BUET" {
+		t.Error("after a reload b sees", got.Campus)
+	}
+}
+
 func TestRichMessages(t *testing.T) {
 	e := setup(t)
 	a, b := e.person("a@du.ac.bd"), e.person("b@du.ac.bd")

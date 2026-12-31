@@ -62,3 +62,30 @@ func Parse(email string) (address, id string, ok bool) {
 	}
 	return local + "@" + domain, id, true
 }
+
+// Campuses known by the letters in front of their domain, and those that are not.
+var (
+	byLetters = strings.Fields(`buet.ac.bd kuet.ac.bd ruet.ac.bd cuet.ac.bd duet.ac.bd du.ac.bd ru.ac.bd cu.ac.bd ku.ac.bd
+		bau.edu.bd sau.edu.bd bup.edu.bd mist.ac.bd pstu.ac.bd hstu.ac.bd mbstu.ac.bd nstu.edu.bd just.edu.bd
+		bracu.ac.bd iub.edu.bd uiu.ac.bd ulab.edu.bd aiub.edu aust.edu sust.edu iubat.edu`)
+	names = map[string]string{
+		"jnu.ac.bd": "JnU", "juniv.edu": "JU", "northsouth.edu": "NSU", "ewubd.edu": "EWU", "iut-dhaka.edu": "IUT",
+		"daffodilvarsity.edu.bd": "Daffodil", "test.invalid": "Test campus",
+	}
+)
+
+func init() {
+	for _, d := range byLetters {
+		letters, _, _ := strings.Cut(d, ".")
+		names[d] = strings.ToUpper(letters)
+	}
+}
+
+// Name is the short name people know a campus by. For one not listed it is the
+// domain: two universities can share the same letters (bu.ac.bd and bu.edu.bd).
+func Name(id string) string {
+	if n := names[id]; n != "" {
+		return n
+	}
+	return id
+}

@@ -181,6 +181,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok {
 		body["verified"] = true
+		body["campus"] = campus.Name(p.CampusDomain) // others in a chat see it
 		body["inChat"] = s.hub.InRoom(p.ID)
 		s.standing(r, p.ID, body)
 		if s.cfg.CellURL != "" {

@@ -49,3 +49,23 @@ func TestAliasesAreOneAddress(t *testing.T) {
 		t.Error("an alias of nothing")
 	}
 }
+
+func TestName(t *testing.T) {
+	for id, want := range map[string]string{"buet.ac.bd": "BUET", "northsouth.edu": "NSU", "juniv.edu": "JU",
+		"bu.ac.bd": "bu.ac.bd", "bu.edu.bd": "bu.edu.bd"} {
+		if got := Name(id); got != want {
+			t.Errorf("Name(%s) = %s, want %s", id, got, want)
+		}
+	}
+	// A listed name must belong to a campus that can really sign in, and to one only.
+	seen := map[string]string{}
+	for id, n := range names {
+		if got, ok := FromDomain(id); id != "test.invalid" && (!ok || got != id) {
+			t.Errorf("%s is not a campus id", id)
+		}
+		if seen[n] != "" {
+			t.Errorf("%s and %s are both %s", id, seen[n], n)
+		}
+		seen[n] = id
+	}
+}

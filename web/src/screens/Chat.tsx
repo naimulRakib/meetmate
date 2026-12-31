@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Reaction } from "../emoji";
-import { CheckIcon, CloseIcon, NextIcon, SendIcon, ShieldIcon, SmileIcon } from "../icons";
+import { CloseIcon, NextIcon, SendIcon, ShieldIcon, SmileIcon } from "../icons";
+import { Tag } from "../parts";
 import { icebreakers, num, type Key, type Lang, type T } from "../i18n";
 import type { Result } from "../api";
 import type { ChatState } from "../session";
@@ -125,8 +126,6 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
     requestAnimationFrame(() => el?.setSelectionRange(from + e.length, from + e.length));
   }
 
-  // The badge says what was compared, not that it is proven.
-  const badge = chat.peer && t("peerChecked", { who: t(`gender_${chat.peer}`) });
 
   const byId = new Map(messages.map((m) => [m.id, m]));
   const mine = messages.filter((m) => m.mine);
@@ -147,8 +146,9 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
       <header class="chat-head">
         <span class="dot" data-off={left || chat.peerAway || chat.offline || chat.restoring} />
         <div class="who">
-          <h1 tabIndex={-1}>{t("chatTitle")}</h1>
-          {badge && <p class="badge meta"><CheckIcon />{badge}</p>}
+          <h1 tabIndex={-1}>{chat.campus ? <Tag t={t} campus={chat.campus} gender={chat.peer} /> : t("chatTitle")}</h1>
+          {/* What the tag rests on: a mail that was verified, a camera check that is only a guess. */}
+          {chat.campus && <p class="basis meta">{t(chat.peer ? "basisBoth" : "basisMail")}</p>}
         </div>
         {!left && !chat.restoring && (
           <button class="btn-safety" aria-haspopup="dialog" onClick={() => { setCountdown(0); setMarked(""); setSheet("menu"); }}>

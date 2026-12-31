@@ -15,6 +15,7 @@ export type ChatState = {
   search: number; // grows with each new search, to restart the waiting screen
   room: string;
   icebreaker: number;
+  campus: string; // short name of their campus, from the mail they verified
   peer: Gender; // set only when their camera check agreed with it
   seen: string; // the last of my messages they have seen
   messages: Message[];
@@ -32,7 +33,7 @@ export type ChatState = {
 };
 
 const initial: ChatState = {
-  phase: "off", search: 0, room: "", icebreaker: 0, peer: "", seen: "", messages: [], peerAway: false, typing: false,
+  phase: "off", search: 0, room: "", icebreaker: 0, campus: "", peer: "", seen: "", messages: [], peerAway: false, typing: false,
   offline: false, restoring: false, stopping: false, closingAt: 0, closedEnd: false, problem: null, reportable: false, danger: false, rejected: null,
 };
 
@@ -283,7 +284,7 @@ export class Session {
         this.onReady(f);
         break;
       case "matched":
-        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, peer: f.peer ?? "", seen: "", messages: [], peerAway: false });
+        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, campus: f.campus ?? "", peer: f.peer ?? "", seen: "", messages: [], peerAway: false });
         this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
         break;
       case "msg":
@@ -368,7 +369,7 @@ export class Session {
         ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))
         : [];
       this.set({
-        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway, peer: f.peer ?? "", seen: f.seen ?? "",
+        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway, campus: f.campus ?? "", peer: f.peer ?? "", seen: f.seen ?? "",
         messages: [...history, ...unsent],
       });
       // Same ids again, so the server never shows one twice.

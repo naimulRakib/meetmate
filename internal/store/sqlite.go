@@ -154,10 +154,10 @@ func (s *SQLite) SessionPass(ctx context.Context, tokenHash []byte, now time.Tim
 	var p Pass
 	var banned sql.NullInt64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT p.id, p.campus_id, c.status, p.banned_until
+		SELECT p.id, p.campus_id, c.status, c.domain, p.banned_until
 		FROM sessions s JOIN passes p ON p.id = s.pass_id JOIN campuses c ON c.id = p.campus_id
 		WHERE s.token_hash = ? AND s.expires_at > ? AND p.verified_until > ?`,
-		tokenHash, now.Unix(), now.Unix()).Scan(&p.ID, &p.CampusID, &p.CampusStatus, &banned)
+		tokenHash, now.Unix(), now.Unix()).Scan(&p.ID, &p.CampusID, &p.CampusStatus, &p.CampusDomain, &banned)
 	if errors.Is(err, sql.ErrNoRows) {
 		return p, ErrNotFound
 	}

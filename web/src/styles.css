@@ -260,7 +260,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .banner:empty { padding: 0; border: 0; }
 
 /* Safety */
-.btn-safety { display: flex; align-items: center; gap: 6px; margin-right: -8px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius); font-weight: 600; }
+.btn-safety { flex: none; display: flex; align-items: center; gap: 6px; margin-right: -8px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius); font-weight: 600; }
 .btn-safety .icon { width: 20px; height: 20px; }
 /* Sits on the bottom of the visible area, so the keyboard never covers it. */
 .sheet { width: min(560px, 100%); max-width: 100%; max-height: calc(var(--app-h) - 24px); margin: auto auto calc(100dvh - var(--app-top) - var(--app-h)); padding: 20px var(--gutter) max(20px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; background: var(--surface); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
@@ -321,9 +321,14 @@ a.btn-primary, a.btn-secondary { display: flex; align-items: center; justify-con
 }
 
 /* Chat extras */
-.who { margin-right: auto; min-width: 0; }
-.badge { display: flex; align-items: center; gap: 4px; line-height: 1.3; color: var(--green); font-weight: 600; }
-.badge .icon { width: 16px; height: 16px; stroke-width: 2.5; }
+.who { flex: 1; min-width: 0; }
+.basis { line-height: 1.3; margin-top: 4px; color: var(--quiet); }
+/* Like the strip on an ID card: the campus filled, the rest beside it. */
+.tag { display: inline-flex; max-width: 100%; border: 1px solid var(--green); border-radius: 8px; overflow: hidden; font-size: var(--body); font-weight: 650; line-height: 1.6; vertical-align: top; }
+.tag-campus { min-width: 0; padding: 0 10px; background: var(--green); color: var(--surface); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-who { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 10px; background: var(--surface); color: var(--green); }
+.tag .icon { width: 16px; height: 16px; stroke-width: 2.5; }
+#my-tag .meta { margin-top: 8px; }
 .ticked { margin-top: 10px; }
 .ticked p { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .ticked .icon { color: var(--green); }

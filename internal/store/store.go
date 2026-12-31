@@ -26,6 +26,7 @@ type Pass struct {
 	ID           int64
 	CampusID     int64
 	CampusStatus string
+	CampusDomain string
 	BannedUntil  time.Time // zero when not banned
 }
 

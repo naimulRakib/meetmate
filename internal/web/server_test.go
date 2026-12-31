@@ -110,7 +110,7 @@ type client struct {
 
 type frame struct {
 	T, State, Room, ID, Text, Reason, Code string
-	Re, On, Peer, Seen                     string
+	Re, On, Peer, Campus, Seen             string
 	Gif                                    int
 	Warn                                   bool
 	PeerAway, Hidden, Held                 bool

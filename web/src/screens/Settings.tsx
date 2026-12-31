@@ -5,8 +5,8 @@ import { Footer, PrefsFields, TopBar } from "../parts";
 import { loadTheme, saveTheme, type Prefs, type Theme } from "../prefs";
 import { InfoLinks, type InfoPage } from "./Info";
 
-export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
-  t: T; lang: Lang; operator?: Operator; verified: boolean; prefs: Prefs; onPrefs: (p: Prefs) => void;
+export function Settings({ t, lang, operator, verified, campus, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
+  t: T; lang: Lang; operator?: Operator; verified: boolean; campus?: string; prefs: Prefs; onPrefs: (p: Prefs) => void;
   onLang: (l: Lang) => void; onBack: () => void; onDeleted: (banned: boolean) => void; onInfo: (p: InfoPage) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,7 +48,7 @@ export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, 
             </label>
           ))}
         </fieldset>
-        <PrefsFields t={t} lang={lang} prefs={prefs} onChange={onPrefs} />
+        <PrefsFields t={t} lang={lang} campus={campus} prefs={prefs} onChange={onPrefs} />
         <section class="group">
           <h2>{t("dataTitle")}</h2>
           <p class="quiet">{verified ? t("dataStored") : t("dataNone")}</p>
