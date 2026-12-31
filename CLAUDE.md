@@ -230,3 +230,13 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - `OPERATOR_NAME` and `CONTACT_EMAIL` show in footers and legal pages; required outside dev mode. Never invent them.
 - pprof only in dev mode and only on 127.0.0.1. The load test uses its own temporary database, never
   `./data/meetmate.db`, and there is no login bypass in the server.
+
+## Cells (owner's request: 1,000,000 at the same time)
+- One server is the default and must keep working unchanged. More capacity = more cells: complete servers of about
+  10,000 people, each with its own database, matcher and chats. No Redis, no shared database, no traffic between cells.
+- The cell follows from the pass key (`internal/cell`), never from a choice: the same mail always reaches the same cell,
+  so a ban, block or report cannot be escaped. A cell refuses a mail of another cell.
+- People meet only inside their cell. Say so; use few, full cells.
+- The front door (`cmd/front`) has no database and logs nothing about people. The session cookie starts with the cell tag.
+- Cells grow only by multiples, with `tools/split`; it never changes the old file.
+- Never claim 1,000,000 is proven. It needs about 100 rented servers and a real test on them. Do not deploy.

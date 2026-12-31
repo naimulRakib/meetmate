@@ -153,7 +153,7 @@ Browser test and screenshots need Google Chrome installed:
     npm ci
     npm run build
     npm test         # the blink counter
-    npm run e2e      # chat flow, reports and bans, camera check, new chat features (about 4 min)
+    npm run e2e      # chat flow, reports and bans, camera check, new chat features, three cells (about 5 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
 
 After `npx playwright install firefox webkit`, put `BROWSER=firefox` or
@@ -211,9 +211,56 @@ sender and an `https` origin. It speaks plain HTTP, so a reverse proxy must add
 TLS and pass WebSocket upgrades for `/ws`. Raise the open-file limit
 (`ulimit -n`) well above the expected number of connections.
 
+## For very many people: cells
+
+One server holds about 10,000 people at once. For more, run several complete
+MeetMates side by side, called cells. Each has its own database, matcher and
+chats, and they never talk to each other, so ten cells hold ten times as many.
+A person's cell follows from their pass key: the same mail always reaches the
+same cell, so bans, blocks and reports still hold. A small program without any
+data, the front door, sends each request to the right cell.
+
+Try three cells on your own computer (settings come from `.env`):
+
+    go run ./tools/cells -n 3
+
+Then open http://localhost:8080. The databases are in `data/cells/`. The admin
+pages are on ports 8181, 8182 and 8183.
+
+One server stays the normal way. Cells have a price:
+
+- **People only meet others in their own cell.** Use few, full cells, or "আমার campus" finds nobody at a small university.
+- Each cell has its own admin page and report queue, blocked campuses, online count and limits per IP address.
+- Everyone signed in before the change from one server to cells must verify once more.
+
+Online, each cell is a server with its own `.env`; every cell and front door
+shares the same `EMAIL_HMAC_KEY`:
+
+| Setting | Where | Value |
+|---|---|---|
+| `CELLS` | each cell | how many cells there are |
+| `CELL` | each cell | its number, from 0; never use one twice |
+| `CELL_URL` | each cell | its public chat address, such as `wss://c0.example.com` |
+| `COOKIE_DOMAIN` | each cell | `example.com`, so the cookie also reaches `c0.example.com` |
+| `TRUST_PROXY` | each cell | `1`; only the front door and your TLS proxy may reach its port |
+| `FRONT_ADDR` | front door | address to listen on |
+| `CELL_ADDRS` | front door | every cell's private address in order, such as `http://10.0.0.1:8080,http://10.0.0.2:8080` |
+| `CELL_SOCKETS` | front door | `wss://*.example.com`, the chat addresses the page may use |
+
+With `COOKIE_DOMAIN` every subdomain receives the login cookie, so host nothing
+else under that domain. Start the front door with `go run ./cmd/front`. It keeps nothing, so several
+copies can run. Without `CELL_URL` and `CELL_SOCKETS` the chats also pass
+through the front door, which is fine for a few cells but not for many.
+
+To go from 1 cell to 4, stop the server and divide its database (the old file
+is not changed). Later, only multiples work: 4 to 8 or 12, every cell each time.
+
+    go run ./tools/split -db data/meetmate.db -cell 0 -cells 1 -into 4 -out data/cells
+
 ## Layout
 
     cmd/meetmate      the server
+    cmd/front         the front door, only with several cells
     tools/start       the one command
     internal/campus   which mail belongs to which campus
     internal/auth     pass keys, sessions, codes, IP limits
@@ -224,9 +271,13 @@ TLS and pass WebSocket upgrades for `/ws`. Raise the open-file limit
     internal/web      API and static files
     internal/admin    admin pages, on their own port
     internal/hours    opening hours
+    internal/cell     which cell a person belongs to
+    internal/front    sends requests to the right cell
     internal/alert    outside alerts for urgent reports
     tools/admin-password  sets the admin password
     tools/loadtest        the load test
+    tools/cells           several cells on this computer
+    tools/split           divides a database over more cells
     config/           word lists and emergency numbers
     web/              Preact app
 

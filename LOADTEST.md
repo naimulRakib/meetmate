@@ -63,13 +63,42 @@ a GIF 1 time in 10:
 
 Memory was still rising slowly when the 4 minutes ended, so a longer run is needed to see where it levels off.
 
+## Several cells at once
+
+Three cells (see README, "For very many people") on this one computer, 31 December 2026, each with its own server, database and
+8,000 people, all at the same time for 2 minutes:
+
+| Cell | Delay 95% / 99% | Match median / 95% | Messages | Lost | Peak memory | Result |
+|---|---|---|---|---|---|---|
+| 1 | 4.0 / 7.3 ms | 0.4 ms / 0.14 s | 111,042 | 0 | 600 MiB | met |
+| 2 | 4.1 / 7.3 ms | 0.4 ms / 0.13 s | 110,896 | 0 | 614 MiB | met |
+| 3 | 4.0 / 7.4 ms | 0.3 ms / 0.14 s | 111,204 | 0 | 614 MiB | met |
+
+Together: **24,000 people connected at once, 333,142 messages, none lost**, and no cell slowed the others down. The simulated people
+connected straight to their cells, as `CELL_URL` arranges online. One
+message was refused because it arrived just as its chat ended.
+
+The front door alone, on all 10 cores with 200 requests at a time (`ab`, 60,000 each): 86,000 page loads and 24,000 session checks a
+second, 0 failed, 95% within 5 and 17 ms, 35 MiB. All session checks were for one person, so one cell answered them.
+
+    go run ./tools/loadtest -users 8000 -hold 2m -port 8490 -local-ports 19000 -out loadtest-results/a
+    go run ./tools/loadtest -users 8000 -hold 2m -port 8590 -local-ports 29000 -out loadtest-results/b     # at the same time
+    go run ./tools/loadtest -users 8000 -hold 2m -port 8690 -local-ports 39000 -out loadtest-results/c
+
 ## What 1,000,000 users means
 
-Not tested, and not possible on one server. What matters is how many are connected **at once**. If 1% of a million registered
-people are online together, that is 10,000, which is what was measured here. A million at once would need roughly 100 servers of
-this size plus a shared matcher and database, which this version does not have. Do not advertise it.
+The program can now be spread over up to 1,024 cells, and cells share nothing, so capacity should grow with their number. At 10,000
+people each, **a million at the same time needs about 100 servers** of 2 vCPU / 4 GB, and some spare. That is a calculation. The
+most ever connected in a test is 24,000, on one laptop. Do not advertise a million before a test on real servers.
 
-**Highest proven: 12,000 people** for 30 minutes before the fixes and 5 minutes after them. The finished version was measured up to
+Not tested: a wave of a million sign-ins, real networks and phones, one server failing among many, and sending codes to
+a million mail addresses (the mail provider's limit will probably come first).
+
+If 1% of a million *registered* people are online together, that is 10,000, and one server is enough.
+
+## More about the single-server results
+
+**Highest proven on one server: 12,000 people** for 30 minutes before the fixes and 5 minutes after them. The finished version was measured up to
 10,000. An earlier try at this last run was thrown away because the laptop went to sleep.
 
 Nobody was in two rooms, and nothing was repeated or misrouted, in any stage.

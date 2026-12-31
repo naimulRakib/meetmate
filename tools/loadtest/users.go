@@ -208,8 +208,32 @@ func (w *world) find(id string) (sender int, m *message) {
 
 var httpClient = &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{MaxIdleConns: 100, MaxIdleConnsPerHost: 100}}
 
+const portRange = 10_000
+
+// ports gives every connection a local port from this run's own range. The
+// system's own pool is 16,384 for the whole computer, too few for several runs.
+var ports struct {
+	from int
+	next atomic.Int64
+}
+
+func dialOwnPort(ctx context.Context, network, addr string) (c net.Conn, err error) {
+	for range 50 { // some are still in use
+		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: ports.from + int(ports.next.Add(1)%portRange)}}
+		if c, err = d.DialContext(ctx, network, addr); err == nil || ctx.Err() != nil {
+			return c, err
+		}
+	}
+	return nil, err
+}
+
+var ownPorts = &http.Client{Transport: &http.Transport{DialContext: dialOwnPort}}
+
 func (u *user) dial(ctx context.Context) (*websocket.Conn, error) {
 	options := &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {u.account.cookie}, "Origin": {u.w.srv.url}}}
+	if ports.from != 0 {
+		options.HTTPClient = ownPorts
+	}
 	if u.slow.Load() {
 		// A small window, so the server soon finds it cannot send.
 		dialer := &net.Dialer{Control: func(_, _ string, c syscall.RawConn) error {

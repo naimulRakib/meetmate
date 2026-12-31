@@ -5,7 +5,7 @@ export type Ban = {
 export type Operator = { name: string; email: string };
 export type Me = {
   verified: boolean; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
-  opensAt?: number; timeZone?: string; operator?: Operator; testLogin?: boolean; // opensAt is set only while closed
+  opensAt?: number; timeZone?: string; operator?: Operator; testLogin?: boolean; socket?: string; // opensAt is set only while closed
 };
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };
 
@@ -24,9 +24,15 @@ async function call(method: string, path: string, data?: unknown): Promise<Resul
   }
 }
 
+/** Where chat connections go when people are spread over several servers. */
+let chatAddress = "";
+export const chatUrl = () => `${chatAddress || `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`}/ws`;
+
 export async function me(): Promise<Me | null> {
   const r = await call("GET", "/api/me");
-  return r.ok ? (r.body as Me) : null;
+  if (!r.ok) return null;
+  chatAddress = (r.body as Me).socket ?? "";
+  return r.body as Me;
 }
 
 export const requestCode = (email: string, consent: boolean) => call("POST", "/api/otp/request", { email, consent });

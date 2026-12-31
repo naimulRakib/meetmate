@@ -726,7 +726,7 @@ func TestDeletingRightAfterAbuse(t *testing.T) {
 	if err := e.db.CreateSession(ctx, hash, pass, later); err != nil {
 		t.Fatal(err)
 	}
-	again := person{e.dial(cookieName + "=" + token), ""}
+	again := person{e.dial(CookieName + "=" + token), ""}
 	again.next("ready")
 	victim.join()
 	victim.next("waiting")

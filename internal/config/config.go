@@ -14,27 +14,35 @@ import (
 type SMTP struct{ Host, Port, User, Password, From string }
 
 type Config struct {
-	Dev        bool
-	Listen     string // address to listen on
-	Origin     string // the public URL users open
-	DBPath     string
-	WebDir     string
-	HMACKey    []byte
-	SMTP       SMTP
-	TrustProxy bool // read the client IP from X-Forwarded-For
-	FilterDir  string
-	AdminAddr  string
-	AdminHash  string // Argon2id; empty means the admin server is off
-	Hours      hours.Hours
-	Operator   string // who runs this MeetMate, shown to users
-	Contact    string // their email address
-	TestLogin  bool   // enter without a mail: dev mode only
-	Pprof      string // profiling address: dev mode on 127.0.0.1 only
+	Dev          bool
+	Listen       string // address to listen on
+	Origin       string // the public URL users open
+	DBPath       string
+	WebDir       string
+	HMACKey      []byte
+	SMTP         SMTP
+	TrustProxy   bool // read the client IP from X-Forwarded-For
+	FilterDir    string
+	AdminAddr    string
+	AdminHash    string // Argon2id; empty means the admin server is off
+	Hours        hours.Hours
+	Operator     string // who runs this MeetMate, shown to users
+	Contact      string // their email address
+	TestLogin    bool   // enter without a mail: dev mode only
+	Cell         int    // which cell this is, from 0
+	Cells        int    // how many there are; 1 is an ordinary single server
+	CellURL      string // where the page opens its chat connection; empty is the page's own address
+	FrontAddr    string // the front door's address, for its Origin in dev mode
+	CookieDomain string // shares the cookie with cells on subdomains
+	Pprof        string // profiling address: dev mode on 127.0.0.1 only
 }
 
 // Load reads path (if it exists), lets real environment variables win, and
 // applies the production rules.
-func Load(path string) (Config, error) {
+func Load(path string) (Config, error) { return load(path, From) }
+
+func load[C any](path string, build func(get func(string) string) (C, error)) (C, error) {
+	var none C
 	file := map[string]string{}
 	f, err := os.Open(path)
 	if err == nil {
@@ -47,12 +55,12 @@ func Load(path string) (Config, error) {
 			}
 		}
 		if err := sc.Err(); err != nil {
-			return Config{}, err
+			return none, err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return Config{}, err
+		return none, err
 	}
-	return From(func(k string) string {
+	return build(func(k string) string {
 		if v, ok := os.LookupEnv(k); ok {
 			return v
 		}
@@ -94,6 +102,9 @@ func From(get func(string) string) (Config, error) {
 	}
 	if len(c.HMACKey) < 32 {
 		return c, errors.New("EMAIL_HMAC_KEY is missing or shorter than 32 characters; set it in .env")
+	}
+	if err := c.cells(get); err != nil {
+		return c, err
 	}
 	if c.Pprof != "" {
 		// Profiles show the insides of a running server.
@@ -154,6 +165,9 @@ func (c Config) AllowedOrigins() map[string]bool {
 	if c.Dev {
 		for _, h := range append([]string{"localhost", "127.0.0.1"}, LANAddresses()...) {
 			m["http://"+net.JoinHostPort(h, c.Port())] = true
+			if _, port, err := net.SplitHostPort(c.FrontAddr); err == nil {
+				m["http://"+net.JoinHostPort(h, port)] = true
+			}
 		}
 	}
 	return m

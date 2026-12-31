@@ -1,5 +1,5 @@
 // The live connection and the state of the current search or chat.
-import { blockPeer, me, reportChat, type Result } from "./api";
+import { blockPeer, chatUrl, me, reportChat, type Result } from "./api";
 import type { Reaction } from "./emoji";
 import type { Gender, Prefs } from "./prefs";
 
@@ -212,7 +212,7 @@ export class Session {
 
   private open() {
     if (this.ws) return;
-    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+    const ws = new WebSocket(chatUrl());
     this.ws = ws;
     this.later("connect", 10_000, () => !this.ready && this.drop());
     ws.onmessage = (e) => {

@@ -423,3 +423,24 @@ func TestCameraOnlyForThisSite(t *testing.T) {
 		t.Errorf("Permissions-Policy = %q", got)
 	}
 }
+
+// After the change from one server to cells, a browser still holds the old cookie
+// for the bare host. It would be sent first, so signing in must remove it.
+func TestOldCookieIsClearedForCells(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cfg := config.Config{Dev: true, TestLogin: true, Origin: "http://x.example", HMACKey: bytes.Repeat([]byte("k"), 32),
+		WebDir: t.TempDir(), CookieDomain: "x.example"}
+	h := New(cfg, db, nil, chat.NewHub(db, nil)).Handler()
+	r := httptest.NewRequest("POST", "http://x.example/api/test-login", nil)
+	r.Header.Set("Origin", cfg.Origin)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	got := w.Result().Cookies()
+	if len(got) != 2 || got[0].MaxAge >= 0 || got[0].Domain != "" || got[1].Domain != "x.example" || got[1].Value == "" {
+		t.Fatal(w.Code, got)
+	}
+}

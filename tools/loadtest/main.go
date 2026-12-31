@@ -46,6 +46,7 @@ func main() {
 	out := flag.String("out", "loadtest-results", "folder for the results")
 	port := flag.Int("port", 8490, "server port on 127.0.0.1 (the next one serves pprof)")
 	profile := flag.Bool("profile", false, "record CPU, heap, mutex and block profiles during the hold")
+	flag.IntVar(&ports.from, "local-ports", 0, "first of 10,000 local ports for the users, such as 19000, 29000 or 39000: needed to run several of these at once")
 	flag.Parse()
 
 	if _, err := os.Stat("go.mod"); err != nil {
@@ -76,6 +77,9 @@ func main() {
 	most := 0
 	for _, s := range stages {
 		most = max(most, s.Users)
+	}
+	if ports.from != 0 && (ports.from < 10_000 || ports.from+portRange > 49_152 || most > portRange-1000) {
+		log.Fatal("-local-ports must be 10000 to 39152, with at most 9,000 users")
 	}
 	limits, err := checkLimits(most)
 	for _, l := range limits {

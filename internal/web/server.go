@@ -20,6 +20,7 @@ import (
 
 	"meetmate/internal/auth"
 	"meetmate/internal/campus"
+	"meetmate/internal/cell"
 	"meetmate/internal/chat"
 	"meetmate/internal/config"
 	"meetmate/internal/mail"
@@ -27,7 +28,7 @@ import (
 )
 
 const (
-	cookieName       = "mm_session"
+	CookieName       = "mm_session"
 	showOnlineFrom   = 100
 	codeRequestsHour = 600  // per IP: loose, a campus may share one
 	codeChecksHour   = 3000 // per IP
@@ -42,7 +43,6 @@ type Server struct {
 	origins map[string]bool
 	asks    *auth.IPLimit
 	checks  *auth.IPLimit
-	zip     zipped
 }
 
 func New(cfg config.Config, s store.Store, sender mail.Sender, hub *chat.Hub) *Server {
@@ -72,15 +72,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/warning/seen", s.sameOrigin(s.seeWarning))
 	mux.HandleFunc("GET /ws", s.sameOrigin(s.socket))
 	mux.HandleFunc("GET /api/", http.NotFound)
-	mux.HandleFunc("GET /", s.static)
+	mux.Handle("GET /", Page(s.cfg.WebDir))
+	return Headers(nil, mux)
+}
+
+// Headers sets what every answer carries. sockets are the other addresses the
+// page may open a chat connection to.
+func Headers(sockets []string, next http.Handler) http.Handler {
+	policy := "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'"
+	if len(sockets) > 0 {
+		policy += "; connect-src 'self' " + strings.Join(sockets, " ")
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", policy)
 		// The camera is only for the optional check, which stays in the browser.
 		h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		mux.ServeHTTP(w, r)
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -105,8 +115,12 @@ func (s *Server) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func (s *Server) clientIP(r *http.Request) string {
-	if s.cfg.TrustProxy {
+func (s *Server) clientIP(r *http.Request) string { return ClientIP(r, s.cfg.TrustProxy) }
+
+// ClientIP is the address a request came from; behind a proxy, the one the proxy
+// saw.
+func ClientIP(r *http.Request, trustProxy bool) string {
+	if trustProxy {
 		if f := r.Header.Get("X-Forwarded-For"); f != "" {
 			return strings.TrimSpace(f[strings.LastIndex(f, ",")+1:])
 		}
@@ -121,7 +135,7 @@ func (s *Server) clientIP(r *http.Request) string {
 // session returns the pass behind the request's cookie, or ok false when there is
 // none. An error means the database could not say.
 func (s *Server) session(r *http.Request) (p store.Pass, hash []byte, ok bool, err error) {
-	c, err := r.Cookie(cookieName)
+	c, err := r.Cookie(CookieName)
 	if err != nil {
 		return p, nil, false, nil
 	}
@@ -151,8 +165,9 @@ func (s *Server) signedIn(w http.ResponseWriter, r *http.Request) (store.Pass, [
 
 func (s *Server) cookie(r *http.Request, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
-		Name: cookieName, Value: value, Path: "/", MaxAge: maxAge,
+		Name: CookieName, Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Domain: s.cfg.CookieDomain,
 		Secure: !s.cfg.Dev || r.TLS != nil, // only dev mode on plain http may omit it
 	}
 }
@@ -168,6 +183,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		body["verified"] = true
 		body["inChat"] = s.hub.InRoom(p.ID)
 		s.standing(r, p.ID, body)
+		if s.cfg.CellURL != "" {
+			body["socket"] = s.cfg.CellURL // the chat goes straight to this cell
+		}
 	}
 	if opens, closed := s.hub.Closed(); closed {
 		body["opensAt"], body["timeZone"] = opens.Unix(), s.cfg.Hours.Zone()
@@ -251,6 +269,10 @@ func (s *Server) requestCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := auth.PassKey(s.cfg.HMACKey, email)
+	if !s.ours(key) {
+		fail(w, http.StatusMisdirectedRequest, "wrong_cell")
+		return
+	}
 	code, retry, res := s.otp.Issue(key)
 	seconds := int(math.Ceil(retry.Seconds()))
 	switch res {
@@ -285,6 +307,10 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := auth.PassKey(s.cfg.HMACKey, email)
+	if !s.ours(key) {
+		fail(w, http.StatusMisdirectedRequest, "wrong_cell")
+		return
+	}
 	switch left, res := s.otp.Check(key, f.Code); res {
 	case auth.Wrong:
 		send(w, http.StatusBadRequest, reply{"error": "wrong_code", "left": left})
@@ -300,10 +326,18 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 	s.enter(w, r, key, domain)
 }
 
+// ours reports whether a pass key belongs to this cell. A pass made in another
+// cell would have no bans, so it is refused.
+func (s *Server) ours(key []byte) bool { return cell.Of(key, s.cfg.Cells) == s.cfg.Cell }
+
 // testLogin lets the owner try the app without a mail: a new person each time, on
 // a campus that cannot exist. The route is there only in dev mode with TEST_LOGIN.
 func (s *Server) testLogin(w http.ResponseWriter, r *http.Request) {
-	s.enter(w, r, auth.PassKey(s.cfg.HMACKey, "test:"+rand.Text()), "test.invalid")
+	key := auth.PassKey(s.cfg.HMACKey, "test:"+rand.Text())
+	for !s.ours(key) {
+		key = auth.PassKey(s.cfg.HMACKey, "test:"+rand.Text())
+	}
+	s.enter(w, r, key, "test.invalid")
 }
 
 // enter gives a verified person their pass and session.
@@ -315,7 +349,9 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, key []byte, domai
 		return
 	}
 	var pass int64
-	token, hash := auth.NewToken()
+	token, _ := auth.NewToken()
+	token = cell.Tag(key, token)
+	hash := auth.HashToken(token)
 	expires := now.Add(auth.SessionLifetime)
 	if err == nil {
 		pass, err = s.store.SavePass(r.Context(), key, c.ID, expires)
@@ -329,6 +365,13 @@ func (s *Server) enter(w http.ResponseWriter, r *http.Request, key []byte, domai
 		return
 	}
 	s.stat(r, "verified")
+	if s.cfg.CookieDomain != "" {
+		// A cookie from before the change to cells belongs to this host alone and
+		// would be read first, so the person would stay signed out.
+		old := s.cookie(r, "", -1)
+		old.Domain = ""
+		http.SetCookie(w, old)
+	}
 	http.SetCookie(w, s.cookie(r, token, int(auth.SessionLifetime.Seconds())))
 	send(w, http.StatusOK, reply{})
 }
@@ -346,15 +389,23 @@ func (s *Server) socket(w http.ResponseWriter, r *http.Request) {
 	s.hub.Serve(r.Context(), ws, p.ID, hash)
 }
 
-func (s *Server) static(w http.ResponseWriter, r *http.Request) {
+// Page serves the built page from dir.
+func Page(dir string) http.Handler { return &page{dir: dir} }
+
+type page struct {
+	dir string
+	zip zipped
+}
+
+func (s *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := path.Clean("/" + r.URL.Path)
-	file := filepath.Join(s.cfg.WebDir, filepath.FromSlash(name))
+	file := filepath.Join(s.dir, filepath.FromSlash(name))
 	if info, err := os.Stat(file); err != nil || info.IsDir() {
 		if name != "/" && path.Ext(name) != "" {
 			http.NotFound(w, r)
 			return
 		}
-		file = filepath.Join(s.cfg.WebDir, "index.html")
+		file = filepath.Join(s.dir, "index.html")
 	}
 	if strings.HasPrefix(name, "/assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

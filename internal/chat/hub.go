@@ -127,8 +127,8 @@ type room struct {
 	passes     [2]int64
 	reported   [2]bool
 	icebreaker int
-	history    [historySize]message // ring
-	count      int                  // messages ever put in the ring
+	history    []message // ring, grown as needed: most chats are short
+	count      int       // messages ever put in the ring
 	seen       [2]recentIDs
 	read       [2]string // the last message of the other side that each has seen
 	checked    [2]string // "man" or "woman" after a camera check, shown to the other side
@@ -143,7 +143,11 @@ func (r *room) side(u *user) int {
 }
 
 func (r *room) push(m message) {
-	r.history[r.count%historySize] = m
+	if len(r.history) < historySize {
+		r.history = append(r.history, m)
+	} else {
+		r.history[r.count%historySize] = m
+	}
 	r.count++
 }
 
@@ -757,7 +761,7 @@ func (h *Hub) end(r *room, leaver *user, why string) {
 	time.AfterFunc(h.Linger, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		r.history, r.count = [historySize]message{}, 0
+		r.history, r.count = nil, 0
 		delete(h.byID, r.id)
 	})
 	h.rooms--
