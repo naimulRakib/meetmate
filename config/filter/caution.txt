@@ -1,0 +1,8 @@
+# Delivered, but the reader also sees "never give money, OTP or an ID to a
+# stranger". Same rules as scam.txt.
+
+(?:^| ){wallet}(?: |$)
+(?:^| )(?:otp|ওটিপি|bitcoin|crypto|invest|investment|loan|gift card)(?: |$)
+(?:^| )(?:whatsapp|whatsap|wapp|telegram|imo|snapchat|snap|insta|instagram|messenger|facebook|fb)(?: [^ .]+){0,3} (?:id|number|nmbr|num|account|dao|daw|den|add|user|username|link)(?: |$)
+(?:^| )(?:হোয়াটসঅ্যাপ|টেলিগ্রাম|ইমো|ইনস্টা|ফেসবুক|মেসেঞ্জার)(?: [^ .]+){0,3} (?:আইডি|নম্বর|নাম্বার|দাও|দেন)(?: |$)
+(?:^| )(?:nid|passport|bank account|card number|address|thikana|ঠিকানা) (?:dao|daw|den|bolo|দাও|দেন|বলো)(?: |$)

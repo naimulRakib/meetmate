@@ -31,7 +31,7 @@ func people(t *testing.T, s *SQLite, n int, now time.Time) []int64 {
 
 func report(s *SQLite, from, about int64, room string, now time.Time) (time.Time, error) {
 	return s.CreateReport(ctx, NewReport{Reporter: from, Reported: about, Room: room, Reason: "harassment",
-		Transcript: []Line{{"Reported", "x"}}}, now)
+		Transcript: []Line{{From: "Reported", Text: "x"}}}, now)
 }
 
 func TestThreeDifferentReporters(t *testing.T) {

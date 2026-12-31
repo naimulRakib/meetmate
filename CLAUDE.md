@@ -97,12 +97,13 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - One goroutine owns all matching state; others use channels.
 - Waiting users in a per-campus doubly linked list and a global one, map pass id -> node. Join/leave/cancel O(1).
 - Gender and gender wish are self-declared. They live on the phone and in server RAM only: never in the
-  database, logs, reports, admin pages or the other person's screen. "Not said" meets only those who want anyone.
+  database, logs, reports or admin pages, nor on the other person's screen without the camera tick. "Not said" meets only those who want anyone.
   Waiting lists are split by gender and wish, so a lopsided crowd starves nobody.
 - Optional camera check (owner's request, `web/src/face/`): blink twice, then a guess of man or woman, compared
   with "আমি". Trained models are served from `/face/` and run only in the browser, loaded on tap. No picture,
-  measurement or result is sent, stored, logged or shown to anyone else, and it changes no setting. Always call
-  it a guess, never "verified". Never use the model's age guess. Needs https or localhost.
+  or measurement is ever sent, stored or logged. A match turns on a tick (`prefs.checked`, on the device): one yes/no
+  goes with `join`, lives in server RAM, and the other person sees "মেয়ে, camera check করা" (owner's decision, 2026-12-31).
+  No check, no tick. Never in the database, logs, reports or admin pages. Always call it a guess, never "verified". Never use the model's age guess. Needs https or localhost.
 - Both users' scopes and gender wishes must agree. "Other campuses" rotates across other campus queues so the own campus
   cannot fill the window and starve them.
 - Interests: uint64 bitmask, overlap = popcount(a & b).
@@ -115,6 +116,14 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - A pass is in only one queue or room at a time, across all tabs.
 
 ## Chat
+- Also: emoji panel, 24 built-in GIFs sent by number (no outside service, no uploads, no voice), replies, six
+  reactions, take back, seen, Shift+Enter. A taken-back message leaves both screens but stays in the ring buffer, and a
+  report shows it marked. One message can be marked in a report.
+- Scams (`config/filter/scam.txt`: money through bKash/Nagad/Rocket, OTP, PIN, prizes, betting) are not delivered;
+  `caution.txt` delivers with a warning line. The same text more than 3 times in a row, or a long one in more than 5 chats
+  in 10 min, is refused. 5 refused scams or threats in 10 min pause writing for 5 min. Only hashes, only in RAM.
+- Screenshots cannot be blocked by a web page; never promise it. The page covers the chat on computer screenshot
+  keys and in the background, and blocks copying and printing.
 - Text only, max 1,000 chars. Block links and phone numbers, including Bangla digits. Token-bucket per connection.
 - Client message ids, server acks, no duplicates on resend. Show a sent message instantly.
 - The page sends from an outbox, in order and just under the server's rate; "rate" means try again later.

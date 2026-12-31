@@ -72,7 +72,7 @@ try {
   await a.say("হ্যালো! <img src=x onerror=alert(1)>");
   await b.see("হ্যালো! <img src=x onerror=alert(1)>");
   assert.equal(await b.page.locator(".bubble img").count(), 0);
-  await a.see("পাঠানো হয়েছে");
+  await a.see(/পাঠানো হয়েছে|দেখেছে/);
   await b.say("কেমন আছ?");
   await a.see("কেমন আছ?");
   ok("messages go both ways, are acked, and render as text");
@@ -99,7 +99,7 @@ try {
 
   b.net.down = false;
   await a.see("সংযোগ ছাড়া লেখা");
-  await b.see("পাঠানো হয়েছে");
+  await b.see(/পাঠানো হয়েছে|দেখেছে/);
   await b.page.locator(".banner", { hasText: /^$/ }).waitFor({ state: "attached" });
   assert.equal(await a.bubbles("সংযোগ ছাড়া লেখা"), 1);
   assert.equal(await b.bubbles("সংযোগ ছাড়া লেখা"), 1);

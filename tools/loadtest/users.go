@@ -37,6 +37,16 @@ var sentences = []string{
 	"হ্যাঁ।",
 }
 
+// word makes every message a new text, as real ones are: the server refuses the
+// same long text in many chats.
+func word() string {
+	b := make([]byte, 6)
+	for i := range b {
+		b[i] = "bdghjklmnprst"[rand.IntN(13)]
+	}
+	return string(b)
+}
+
 // A record of one message, kept by its sender's number.
 type message struct {
 	room     *chatRoom
@@ -332,7 +342,11 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 		talk.Stop()
 	}
 	say := func(seq int) {
-		write(map[string]any{"t": "msg", "room": st.roomID, "id": msgID(u.i, seq), "text": sentences[rand.IntN(len(sentences))]})
+		if seq%10 == 9 {
+			write(map[string]any{"t": "msg", "room": st.roomID, "id": msgID(u.i, seq), "gif": 1 + seq%24})
+			return
+		}
+		write(map[string]any{"t": "msg", "room": st.roomID, "id": msgID(u.i, seq), "text": sentences[rand.IntN(len(sentences))] + " " + word()})
 	}
 	typing := false
 
@@ -402,6 +416,12 @@ func (u *user) session(ctx context.Context, ws *websocket.Conn, st *state) (agai
 			say(seq)
 			talk.Reset(jitter(messageEvery - time.Second))
 		case f := <-frames:
+			if f.T == "msg" && f.Room == st.roomID {
+				write(map[string]any{"t": "seen", "room": f.Room, "id": f.ID})
+				if rand.IntN(5) == 0 {
+					write(map[string]any{"t": "react", "room": f.Room, "id": f.ID, "on": "haha"})
+				}
+			}
 			switch f.T {
 			case "ready":
 				if f.State == "chat" && f.Room != st.left {

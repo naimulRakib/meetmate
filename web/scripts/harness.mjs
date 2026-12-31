@@ -106,9 +106,11 @@ export async function check(page, label) {
       if (el.matches("button, input:not([type=radio]):not([type=checkbox]), label.row, label.check") && (r.height < 48 || r.width < 48))
         out.push(`small target: ${name} ${Math.round(r.width)}x${Math.round(r.height)}`);
       if (el.matches(".card, .bubble") && el.scrollHeight > el.clientHeight + 1) out.push(`clipped: ${name}`);
-      if (el.matches(".actions button, .dock button") && r.bottom > innerHeight + 1) out.push(`below the fold: ${el.textContent}`);
+      if (el.matches(".actions button, .dock button") && !el.closest(".picker-body") && // the panel scrolls
+         r.bottom > innerHeight + 1) out.push(`below the fold: ${el.textContent}`);
       const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-      if (text && !el.closest(":disabled")) {
+      const picture = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\ufe0f\u200d\s]+$/u.test(el.textContent); // emoji have their own colours
+      if (text && !picture && !el.closest(":disabled")) {
         const style = getComputedStyle(el);
         const [hi, lo] = [lum(rgb(style.color)), lum(behind(el))].sort((a, b) => b - a);
         const large = parseFloat(style.fontSize) >= 24;

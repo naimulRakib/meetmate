@@ -110,10 +110,14 @@ type client struct {
 
 type frame struct {
 	T, State, Room, ID, Text, Reason, Code string
+	Re, On, Peer, Seen                     string
+	Gif                                    int
+	Warn                                   bool
 	PeerAway, Hidden, Held                 bool
 	History                                []struct {
-		ID, Text     string
-		Mine, Hidden bool
+		ID, Text, Re, My, Their string
+		Mine, Hidden, Gone      bool
+		Gif                     int
 	}
 }
 

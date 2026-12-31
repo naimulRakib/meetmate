@@ -111,6 +111,8 @@ func run() error {
 	clean()
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
+	sweep := time.NewTicker(time.Minute)
+	defer sweep.Stop()
 	reload := time.NewTicker(3 * time.Second)
 	defer reload.Stop()
 	broken := ""
@@ -123,6 +125,8 @@ func run() error {
 		select {
 		case <-tick.C:
 			clean()
+		case <-sweep.C:
+			hub.Sweep()
 		case <-clock.C:
 			hub.CheckHours()
 		case <-reload.C:

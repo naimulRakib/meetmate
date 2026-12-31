@@ -1,8 +1,12 @@
 // The live connection and the state of the current search or chat.
 import { blockPeer, me, reportChat, type Result } from "./api";
-import type { Prefs } from "./prefs";
+import type { Reaction } from "./emoji";
+import type { Gender, Prefs } from "./prefs";
 
-export type Message = { id: string; mine: boolean; text: string; state?: "sending" | "sent"; hidden?: boolean };
+export type Message = {
+  id: string; mine: boolean; text: string; state?: "sending" | "sent"; hidden?: boolean;
+  gif?: number; re?: string; warn?: boolean; gone?: boolean; my?: Reaction; their?: Reaction;
+};
 export type Phase = "off" | "waiting" | "matched" | "chat" | "ended" | "reported" | "blocked" | "underage";
 export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut" | "closed";
 
@@ -11,6 +15,8 @@ export type ChatState = {
   search: number; // grows with each new search, to restart the waiting screen
   room: string;
   icebreaker: number;
+  peer: Gender; // set only when their camera check agreed with it
+  seen: string; // the last of my messages they have seen
   messages: Message[];
   peerAway: boolean;
   typing: boolean;
@@ -26,7 +32,7 @@ export type ChatState = {
 };
 
 const initial: ChatState = {
-  phase: "off", search: 0, room: "", icebreaker: 0, messages: [], peerAway: false, typing: false,
+  phase: "off", search: 0, room: "", icebreaker: 0, peer: "", seen: "", messages: [], peerAway: false, typing: false,
   offline: false, restoring: false, stopping: false, closingAt: 0, closedEnd: false, problem: null, reportable: false, danger: false, rejected: null,
 };
 
@@ -43,11 +49,12 @@ export class Session {
   private ws: WebSocket | null = null;
   private ready = false;
   private wanted = false; // should a socket be open?
-  private prefs: Prefs = { scope: "all", interests: 0, gender: "", wants: "" };
+  private prefs: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false };
   private leftRoom = "";
   private attempts = 0;
   private lastHeard = 0;
   private lastTyping = 0;
+  private lastSeen = "";
   private refusals = 0;
   private flying = new Set<string>(); // sent on this connection, no answer yet
   private tokens = BURST;
@@ -100,9 +107,9 @@ export class Session {
     this.open();
   }
 
-  send(text: string) {
+  send(text: string, extra: { gif?: number; re?: string } = {}) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    this.set({ messages: [...this.state.messages, { id, mine: true, text, state: "sending" }], rejected: null });
+    this.set({ messages: [...this.state.messages, { id, mine: true, text, ...extra, state: "sending" }], rejected: null });
     this.flush();
   }
 
@@ -117,8 +124,35 @@ export class Session {
       if (this.tokens < 1) return this.later("flush", REFILL_MS, () => this.flush());
       this.tokens--;
       this.flying.add(m.id);
-      this.transmit({ t: "msg", room: this.state.room, id: m.id, text: m.text });
+      this.transmit({ t: "msg", room: this.state.room, id: m.id, text: m.text, gif: m.gif, re: m.re });
     }
+  }
+
+  private change(id: string, patch: Partial<Message>) {
+    this.set({ messages: this.state.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+  }
+
+  /** React, or take the same reaction back. Needs a connection. */
+  react(id: string, on: Reaction) {
+    const m = this.state.messages.find((m) => m.id === id);
+    if (!m || !this.ready) return;
+    const next = m.my === on ? undefined : on;
+    this.change(id, { my: next });
+    this.transmit({ t: "react", room: this.state.room, id, on: next ?? "" });
+  }
+
+  unsend(id: string) {
+    if (!this.ready) return;
+    this.change(id, { gone: true, text: "", gif: undefined, my: undefined, their: undefined });
+    this.transmit({ t: "unsend", room: this.state.room, id });
+  }
+
+  /** The newest message of the other side is on screen. */
+  sawNow() {
+    const last = this.state.messages.filter((m) => !m.mine).at(-1);
+    if (!last || last.id === this.lastSeen || !this.ready || document.hidden) return;
+    this.lastSeen = last.id;
+    this.transmit({ t: "seen", room: this.state.room, id: last.id });
   }
 
   typingNow() {
@@ -134,8 +168,8 @@ export class Session {
   }
 
   /** Send a report. The server uses its own copy of the chat. */
-  async report(reason: string, note: string): Promise<Result> {
-    const r = await reportChat(this.state.room, reason, note);
+  async report(reason: string, note: string, marked = ""): Promise<Result> {
+    const r = await reportChat(this.state.room, reason, note, marked);
     if (r.ok) this.done("reported", reason === "threat");
     return r;
   }
@@ -172,8 +206,8 @@ export class Session {
   }
 
   private join() {
-    const { scope, interests, gender, wants } = this.prefs;
-    this.transmit({ t: "join", scope, interests, gender, wants });
+    const { scope, interests, gender, wants, checked } = this.prefs;
+    this.transmit({ t: "join", scope, interests, gender, wants, checked });
   }
 
   private open() {
@@ -242,17 +276,18 @@ export class Session {
         this.ready = true;
         this.attempts = 0;
         this.flying.clear();
+        this.lastSeen = "";
         this.tokens = BURST; // the server counts afresh for each connection
         this.filled = Date.now();
         this.set({ offline: false, restoring: false, stopping: false, closingAt: 0 });
         this.onReady(f);
         break;
       case "matched":
-        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, messages: [], peerAway: false });
+        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, peer: f.peer ?? "", seen: "", messages: [], peerAway: false });
         this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
         break;
       case "msg":
-        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text, hidden: f.hidden }], typing: false });
+        if (mine) this.set({ messages: [...this.state.messages, { id: f.id, mine: false, text: f.text ?? "", hidden: f.hidden, gif: f.gif, re: f.re, warn: f.warn }], typing: false });
         break;
       case "ack":
         this.flying.delete(f.id);
@@ -273,6 +308,15 @@ export class Session {
         });
         break;
       }
+      case "react":
+        if (mine) this.change(f.id, { their: f.on || undefined });
+        break;
+      case "unsend":
+        if (mine) this.change(f.id, { gone: true, text: "", gif: undefined, warn: false, hidden: false, my: undefined, their: undefined });
+        break;
+      case "seen":
+        if (mine) this.set({ seen: f.id });
+        break;
       case "typing":
         if (!mine) break;
         this.set({ typing: true });
@@ -318,12 +362,13 @@ export class Session {
     if (f.state === "chat" && f.room !== this.leftRoom) {
       const history: Message[] = (f.history ?? []).map((m: any) => ({
         id: m.id, mine: m.mine, text: m.text, state: m.mine ? "sent" : undefined, hidden: m.hidden,
+        gif: m.gif, re: m.re, warn: m.warn, gone: m.gone, my: m.my, their: m.their,
       }));
       const unsent = this.state.room === f.room
         ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))
         : [];
       this.set({
-        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway,
+        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway, peer: f.peer ?? "", seen: f.seen ?? "",
         messages: [...history, ...unsent],
       });
       // Same ids again, so the server never shows one twice.

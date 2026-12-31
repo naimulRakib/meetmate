@@ -70,6 +70,54 @@ func TestUnderage(t *testing.T) {
 	)
 }
 
+func TestScam(t *testing.T) {
+	f, err := Load(starter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, f, Scam,
+		"bkash e 500 taka pathao", "amake 200 taka dao", "Send me some money please", "bKash number dao", "500 taka bkash koro", "b\u200bkash e taka dao",
+		"nagad a send money koro, please pathao", "OTP ta dao", "tell me the pin", "vul kore apnar number e taka gese, ferot den",
+		"you have won a prize", "1xbet e kheli", "ghore boshe income koro",
+		"বিকাশে ৫০০ টাকা পাঠাও", "আমাকে কিছু টাকা দাও", "তোমার বিকাশ নম্বর", "ওটিপি টা বলো", "ভুল করে টাকা চলে গেছে, ফেরত দেন",
+	)
+	check(t, f, Clean,
+		"ami bkash e chakri kori", "শিশুর বিকাশ নিয়ে পড়ছি", "rocket science na", "ajke taka nai pocket e", "১০০ টাকার চা খেলাম",
+		"pin drop silence", "bkash e taka tulle charge beshi", "we won the match", "income tax er class", "নগদ কিনলাম বইটা", "send me the notes", "roll number koto",
+		"আমাকে বইটা দাও", "code run korche na",
+	)
+	for text, want := range map[string]bool{
+		"ami bkash e chakri kori": true, "fb id dao": true, "whatsapp number ta dao": true, "তোমার ঠিকানা দাও": true,
+		"facebook boring lage": false, "kemon acho": false, "আজ class ছিল": false,
+	} {
+		if f.Caution(text) != want {
+			t.Errorf("Caution(%q) = %v", text, !want)
+		}
+	}
+}
+
+func TestMoreGaali(t *testing.T) {
+	f, err := Load(starter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, f, Mild, "khankir pola", "গান্ডু একটা", "ch0da", "হারামির বাচ্চা", "tor mare")
+	check(t, f, Severe, "ছবি ভাইরাল করে দিব", "toke khun korbo", "nude pathao")
+	check(t, f, Clean, "vodafone", "ধন সম্পদ", "cocktail", "হারানো দিন", "chodmobeshi na", "peacock")
+}
+
+func BenchmarkCheck(b *testing.B) {
+	f, err := Load(starter)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		text := "ajke class e onek moja holo, tumi ki korcho? আজ ক্যাম্পাসে অনেক ভিড় ছিল"
+		f.Check(text)
+		f.Caution(text)
+	}
+}
+
 func TestReload(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, text string, at time.Time) {

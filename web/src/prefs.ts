@@ -1,8 +1,9 @@
 export type Scope = "own" | "all" | "other";
 export type Gender = "" | "man" | "woman"; // "" is not said, or as a wish, anyone
-export type Prefs = { scope: Scope; interests: number; gender: Gender; wants: Gender };
+// checked: the camera check agreed with gender. Only that yes or no is kept, never a picture.
+export type Prefs = { scope: Scope; interests: number; gender: Gender; wants: Gender; checked: boolean };
 
-const usual: Prefs = { scope: "all", interests: 0, gender: "", wants: "" };
+const usual: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false };
 const gender = (v: unknown): Gender => (v === "man" || v === "woman" ? v : "");
 
 // Remembered on this device only. Chat messages are never stored.
@@ -12,7 +13,7 @@ export function loadPrefs(): Prefs {
     return {
       scope: p.scope === "own" || p.scope === "other" ? p.scope : "all",
       interests: Number.isInteger(p.interests) ? p.interests : 0,
-      gender: gender(p.gender), wants: gender(p.wants),
+      gender: gender(p.gender), wants: gender(p.wants), checked: p.checked === true && gender(p.gender) !== "",
     };
   } catch {
     return usual;

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { interests, type Key, type Lang, type T } from "./i18n";
-import { BackIcon } from "./icons";
+import { BackIcon, CheckIcon } from "./icons";
 import type { Operator } from "./api";
 import { FaceCheck } from "./face/FaceCheck";
 import type { Gender, Prefs, Scope } from "./prefs";
@@ -31,7 +31,7 @@ export function PrefsFields({ t, lang, prefs, onChange }: {
   const pick = (field: "gender" | "wants", none: Key) => (
     <div class="choices">
       {(["man", "woman", ""] as Gender[]).map((g) => (
-        <button type="button" class="choice" key={g} aria-pressed={prefs[field] === g} onClick={() => onChange({ ...prefs, [field]: g })}>
+        <button type="button" class="choice" key={g} aria-pressed={prefs[field] === g} onClick={() => onChange({ ...prefs, [field]: g, checked: prefs.checked && (field !== "gender" || g === prefs.gender) })}>
           {t(g ? `gender_${g}` : none)}
         </button>
       ))}
@@ -47,7 +47,15 @@ export function PrefsFields({ t, lang, prefs, onChange }: {
         <legend>{t("gender")}</legend>
         {pick("gender", "unsaid")}
         <p class="quiet meta" id="gender-hint">{t("genderHint")}</p>
-        {prefs.gender && <FaceCheck key={prefs.gender} t={t} claimed={prefs.gender} />}
+        {prefs.gender && prefs.checked && (
+          <div class="ticked">
+            <p><CheckIcon />{t("tickOn", { who: t(`gender_${prefs.gender}`) })}</p>
+            <button type="button" class="btn-text start" onClick={() => onChange({ ...prefs, checked: false })}>{t("tickOff")}</button>
+          </div>
+        )}
+        {prefs.gender && !prefs.checked && (
+          <FaceCheck key={prefs.gender} t={t} claimed={prefs.gender} onMatch={() => onChange({ ...prefs, checked: true })} />
+        )}
       </fieldset>
       <fieldset class="group">
         <legend>{t("scope")}</legend>

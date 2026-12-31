@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	mrand "math/rand/v2"
 	"sync"
@@ -32,14 +33,18 @@ const (
 
 // in is what a client may send.
 type in struct {
-	T         string `json:"t"` // join, cancel, msg, typing, next
+	T         string `json:"t"` // join, cancel, msg, react, unsend, seen, typing, next
 	Scope     string `json:"scope"`
 	Interests uint64 `json:"interests"`
 	Gender    string `json:"gender"` // self-declared; used for matching only, never stored or logged
 	Wants     string `json:"wants"`
+	Checked   bool   `json:"checked"` // their camera check agreed with Gender; only their browser knows
 	Room      string `json:"room"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
+	Gif       int    `json:"gif"` // instead of text
+	Re        string `json:"re"`  // the message this answers
+	On        string `json:"on"`  // a reaction, or "" to take it back
 }
 
 // out is what the server sends.
@@ -56,6 +61,12 @@ type out struct {
 	Code       string  `json:"code,omitempty"`
 	Hidden     bool    `json:"hidden,omitempty"`
 	Until      int64   `json:"until,omitempty"` // when a closing chat ends
+	Gif        int     `json:"gif,omitempty"`
+	Re         string  `json:"re,omitempty"`
+	On         string  `json:"on,omitempty"`
+	Warn       bool    `json:"warn,omitempty"` // talks about money, codes or IDs
+	Peer       string  `json:"peer,omitempty"` // "man" or "woman", only after their camera check
+	Seen       string  `json:"seen,omitempty"` // the last of my messages they have seen
 }
 
 var (
@@ -68,13 +79,29 @@ type entry struct {
 	Mine   bool   `json:"mine"`
 	Text   string `json:"text"`
 	Hidden bool   `json:"hidden,omitempty"`
+	Gif    int    `json:"gif,omitempty"`
+	Re     string `json:"re,omitempty"`
+	Warn   bool   `json:"warn,omitempty"`
+	Gone   bool   `json:"gone,omitempty"` // taken back
+	My     string `json:"my,omitempty"`   // my reaction
+	Their  string `json:"their,omitempty"`
 }
 
 type message struct {
 	from     int
 	id, text string
+	re       string
+	gif      int
 	hidden   bool // mild language: shown only when tapped
+	warn     bool
+	gone     bool // taken back: the text stays for a report, but is never sent again
+	react    [2]string
 }
+
+const gifs = 24 // animations the page ships with
+
+// reactions a client may send; the page holds the pictures.
+var reactions = map[string]bool{"": true, "love": true, "haha": true, "wow": true, "sad": true, "angry": true, "like": true}
 
 // recentIDs remembers a sender's last message ids, so a resend is not repeated.
 type recentIDs struct {
@@ -103,6 +130,8 @@ type room struct {
 	history    [historySize]message // ring
 	count      int                  // messages ever put in the ring
 	seen       [2]recentIDs
+	read       [2]string // the last message of the other side that each has seen
+	checked    [2]string // "man" or "woman" after a camera check, shown to the other side
 	lastTyping [2]time.Time
 }
 
@@ -118,13 +147,48 @@ func (r *room) push(m message) {
 	r.count++
 }
 
+// find returns a message still in the ring.
+func (r *room) find(id string) *message {
+	if id == "" {
+		return nil
+	}
+	for i := r.count - 1; i >= max(0, r.count-historySize); i-- {
+		if m := &r.history[i%historySize]; m.id == id {
+			return m
+		}
+	}
+	return nil
+}
+
 func (r *room) entries(side int) []entry {
 	var list []entry
 	for i := max(0, r.count-historySize); i < r.count; i++ {
 		m := r.history[i%historySize]
-		list = append(list, entry{ID: m.id, Mine: m.from == side, Text: m.text, Hidden: m.hidden && m.from != side})
+		if m.gone {
+			list = append(list, entry{ID: m.id, Mine: m.from == side, Gone: true})
+			continue
+		}
+		list = append(list, entry{ID: m.id, Mine: m.from == side, Text: m.text, Hidden: m.hidden && m.from != side,
+			Gif: m.gif, Re: m.re, Warn: m.warn && m.from != side, My: m.react[side], Their: m.react[1-side]})
 	}
 	return list
+}
+
+// transcript is for a report: it also has what was taken back.
+func (r *room) transcript(side int, marked string) []store.Line {
+	lines := []store.Line{}
+	for i := max(0, r.count-historySize); i < r.count; i++ {
+		m := r.history[i%historySize]
+		line := store.Line{From: "Reported", Text: m.text, Unsent: m.gone, Marked: m.id == marked}
+		if m.from == side {
+			line.From = "Reporter"
+		}
+		if m.gif > 0 {
+			line.Text = fmt.Sprintf("[GIF %d]", m.gif)
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // user is everything about one pass: at most one connection, and at most one of
@@ -133,6 +197,7 @@ type user struct {
 	pass   int64
 	conn   *conn
 	seeker match.Seeker
+	badge  string    // "man" or "woman" after a camera check
 	ticket uint64    // non-zero while waiting
 	since  time.Time // when this search began
 	room   *room
@@ -153,6 +218,7 @@ type Hub struct {
 
 	mu      sync.Mutex
 	users   map[int64]*user
+	senders map[int64]*sender // kept across chats and connections, for the spam guard
 	tickets uint64
 	rooms   int                 // chats still going on
 	byID    map[string]*room    // going on, or ended within Linger
@@ -165,7 +231,7 @@ type Hub struct {
 }
 
 func NewHub(s store.Store, f *filter.Filter) *Hub {
-	h := &Hub{Hold: holdFor, Linger: lingerFor, Grace: graceFor, Clock: time.Now, store: s, filter: f, byID: map[string]*room{}, banned: map[int64]time.Time{}, matcher: match.New(), users: map[int64]*user{}, drained: make(chan struct{})}
+	h := &Hub{Hold: holdFor, Linger: lingerFor, Grace: graceFor, Clock: time.Now, store: s, filter: f, byID: map[string]*room{}, banned: map[int64]time.Time{}, matcher: match.New(), users: map[int64]*user{}, senders: map[int64]*sender{}, drained: make(chan struct{})}
 	go func() {
 		for m := range h.matcher.Matches() {
 			h.matched(m)
@@ -229,6 +295,19 @@ func (h *Hub) CheckHours() {
 			}
 		}
 	})
+}
+
+// Sweep forgets the spam guard's notes on people who have been quiet; call it
+// now and then.
+func (h *Hub) Sweep() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	for pass, s := range h.senders {
+		if s.idle(now) && !s.paused(now) {
+			delete(h.senders, pass)
+		}
+	}
 }
 
 // Alert sends the outside alert for an urgent report, without keeping anyone
@@ -313,7 +392,7 @@ func (h *Hub) attach(c *conn, pass int64) {
 		side := r.side(u)
 		peer := r.users[1-side]
 		ready = out{T: "ready", State: "chat", Room: r.id, Icebreaker: r.icebreaker,
-			History: r.entries(side), PeerAway: peer.conn == nil}
+			History: r.entries(side), PeerAway: peer.conn == nil, Peer: r.checked[1-side], Seen: r.read[1-side]}
 		if peer.conn != nil {
 			peer.conn.send(out{T: "peer", State: "back"})
 		}
@@ -438,6 +517,10 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	u.ticket = h.tickets
 	u.seeker = match.Seeker{Pass: pass, Campus: p.CampusID, Scope: scopeOf(m.Scope),
 		Interests: m.Interests, Gender: genderOf(m.Gender), Wants: genderOf(m.Wants), Blocked: blocked, Ticket: u.ticket}
+	u.badge = ""
+	if m.Checked && u.seeker.Gender != match.Unsaid {
+		u.badge = m.Gender
+	}
 	if h.matcher.Join(u.seeker) != nil {
 		u.ticket = 0
 		c.send(out{T: "error", Code: "busy"})
@@ -495,28 +578,30 @@ func (h *Hub) open(m match.Match) (waits []time.Duration) {
 	r := &room{id: rand.Text(), users: users, passes: [2]int64{m.A.Pass, m.B.Pass}, icebreaker: mrand.IntN(Icebreakers)}
 	h.rooms++
 	h.byID[r.id] = r
-	for _, u := range users {
+	r.checked = [2]string{users[0].badge, users[1].badge}
+	for side, u := range users {
 		waits = append(waits, time.Since(u.since))
 		u.ticket, u.room = 0, r
-		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker})
+		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker, Peer: r.checked[1-side]})
 	}
 	return waits
 }
 
 func (h *Hub) handle(c *conn, pass int64, m in, limit *bucket) {
 	// Filtering needs no lock.
-	level := filter.Clean
-	if m.T == "msg" && utf8.RuneCountInString(m.Text) <= maxChars {
+	level, warn := filter.Clean, false
+	if m.T == "msg" && m.Text != "" && utf8.RuneCountInString(m.Text) <= maxChars {
 		level = h.filter.Check(m.Text)
+		warn = h.filter.Caution(m.Text)
 	}
-	if h.locked(c, pass, m, level, limit) {
+	if h.locked(c, pass, m, level, warn, limit) {
 		h.underage(c, pass)
 	}
 }
 
 // locked handles a frame and reports whether an under-18 statement still has to
 // be recorded.
-func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucket) (underage bool) {
+func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, warn bool, limit *bucket) (underage bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	u := h.users[pass]
@@ -539,7 +624,7 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 	peer := r.users[1-side]
 	switch m.T {
 	case "msg":
-		if m.ID == "" || len(m.ID) > 64 {
+		if m.ID == "" || len(m.ID) > 64 || r.seen[1-side].set[m.ID] {
 			return false
 		}
 		ack := out{T: "ack", ID: m.ID, Room: r.id}
@@ -547,7 +632,23 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 			c.send(ack)
 			return false
 		}
-		reason := check(m.Text)
+		now := time.Now()
+		s := h.senders[pass]
+		if s == nil {
+			s = &sender{}
+			h.senders[pass] = s
+		}
+		reason := ""
+		switch {
+		case m.Gif != 0: // one of ours, by number; nothing from outside
+			m.Text = ""
+			if m.Gif < 1 || m.Gif > gifs {
+				return false
+			}
+			level, warn = filter.Clean, false
+		default:
+			reason = check(m.Text)
+		}
 		if reason != "empty" && reason != "long" {
 			switch level {
 			case filter.Underage: // never delivered, and the chat is over
@@ -555,10 +656,22 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 				return true
 			case filter.Severe:
 				reason = "severe"
+			case filter.Scam:
+				reason = "scam"
 			}
 		}
-		if reason == "" && !limit.take(time.Now()) {
+		if s.paused(now) {
+			reason = "paused"
+		}
+		if reason == "" && !limit.take(now) {
 			reason = "rate"
+		}
+		if reason == "" && m.Gif == 0 && s.spam(m.Text, r.id, now) {
+			reason = "spam"
+		}
+		switch reason {
+		case "severe", "scam":
+			s.strike(now)
 		}
 		if reason != "" {
 			c.send(out{T: "reject", ID: m.ID, Reason: reason})
@@ -566,10 +679,34 @@ func (h *Hub) locked(c *conn, pass int64, m in, level filter.Level, limit *bucke
 		}
 		r.seen[side].add(m.ID)
 		hidden := level == filter.Mild
-		r.push(message{from: side, id: m.ID, text: m.Text, hidden: hidden})
+		if r.find(m.Re) == nil {
+			m.Re = ""
+		}
+		r.push(message{from: side, id: m.ID, text: m.Text, hidden: hidden, gif: m.Gif, re: m.Re, warn: warn})
 		c.send(ack)
 		if peer.conn != nil {
-			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id, Hidden: hidden})
+			peer.conn.send(out{T: "msg", ID: m.ID, Text: m.Text, Room: r.id, Hidden: hidden, Gif: m.Gif, Re: m.Re, Warn: warn})
+		}
+	case "react":
+		if to := r.find(m.ID); to != nil && !to.gone && reactions[m.On] && to.react[side] != m.On {
+			to.react[side] = m.On
+			if peer.conn != nil {
+				peer.conn.send(out{T: "react", ID: m.ID, On: m.On, Room: r.id})
+			}
+		}
+	case "unsend":
+		if to := r.find(m.ID); to != nil && !to.gone && to.from == side {
+			to.gone, to.react = true, [2]string{}
+			if peer.conn != nil {
+				peer.conn.send(out{T: "unsend", ID: m.ID, Room: r.id})
+			}
+		}
+	case "seen":
+		if to := r.find(m.ID); to != nil && to.from != side && r.read[side] != m.ID {
+			r.read[side] = m.ID
+			if peer.conn != nil {
+				peer.conn.send(out{T: "seen", ID: m.ID, Room: r.id})
+			}
 		}
 	case "typing":
 		if now := time.Now(); now.Sub(r.lastTyping[side]) >= typingGap {
@@ -641,8 +778,8 @@ func (h *Hub) member(pass int64, roomID string) (*room, int, bool) {
 }
 
 // Claim takes pass's one report of a chat: the other side and the transcript as
-// the server holds it.
-func (h *Hub) Claim(pass int64, roomID string) (peer int64, lines []store.Line, err error) {
+// the server holds it. marked is the message the report is about, if any.
+func (h *Hub) Claim(pass int64, roomID, marked string) (peer int64, lines []store.Line, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r, side, ok := h.member(pass, roomID)
@@ -653,15 +790,7 @@ func (h *Hub) Claim(pass int64, roomID string) (peer int64, lines []store.Line, 
 		return 0, nil, ErrReported
 	}
 	r.reported[side] = true
-	lines = []store.Line{}
-	for _, e := range r.entries(side) {
-		from := "Reported"
-		if e.Mine {
-			from = "Reporter"
-		}
-		lines = append(lines, store.Line{From: from, Text: e.Text})
-	}
-	return r.passes[1-side], lines, nil
+	return r.passes[1-side], r.transcript(side, marked), nil
 }
 
 // Unclaim gives the report back after it could not be saved.

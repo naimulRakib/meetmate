@@ -50,10 +50,21 @@ try {
     assert.ok(u.requests.length > 0);
     const s = await stored(u.page);
     assert.deepEqual(Object.keys(s.local).sort().filter((k) => k !== "lang"), ["prefs"]);
-    assert.deepEqual(Object.keys(JSON.parse(s.local.prefs)).sort(), ["gender", "interests", "scope", "wants"]);
+    assert.deepEqual(Object.keys(JSON.parse(s.local.prefs)).sort(), ["checked", "gender", "interests", "scope", "wants"]);
     assert.deepEqual([s.session, s.dbs, s.cookie], [0, 0, ""]);
     assert.deepEqual(u.errors, []);
     const text = await u.say.textContent();
+    // Only a match gives the tick, and it can be taken off again.
+    await u.page.keyboard.press("Escape");
+    const tick = u.page.locator(".ticked");
+    const kept = () => u.page.evaluate(() => JSON.parse(localStorage.prefs).checked);
+    if (text.includes("মিলেছে")) {
+      await tick.waitFor();
+      assert.equal(await kept(), true);
+      await u.page.getByRole("button", { name: "টিক সরাও" }).click();
+    }
+    await tick.waitFor({ state: "detached" });
+    assert.equal(await kept(), false);
     await u.context.close();
     return text;
   }));

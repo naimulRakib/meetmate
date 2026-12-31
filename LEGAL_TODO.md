@@ -62,8 +62,12 @@ outside testing uses the app.
     Does this need separate consent? Is choosing by gender allowed, and is
     saying "we don't check it" enough if someone lies?
 25. The optional camera check guesses man or woman from a face. It runs only in
-    the visitor's browser: nothing is sent or kept. Does it still count as
-    handling biometric data, and is the short text before the camera enough consent?
+    the visitor's browser and no picture is sent or kept. If it matches, a
+    yes/no goes to server memory and the other person sees "woman, camera
+    checked". Is this handling biometric data? Is the short text before the
+    camera enough consent? Could the tick mislead someone into trusting a person?
+26. A message someone takes back is still shown to our team if the chat is
+    reported. Is it enough that the privacy policy says so?
 
 ## The two minutes after deletion
 24. After "Delete my data" the pass key and campus stay for 2 minutes even with

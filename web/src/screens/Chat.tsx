@@ -1,14 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { CheckIcon, ClockIcon, NextIcon, SendIcon, ShieldIcon } from "../icons";
-import { icebreakers, num, type Lang, type T } from "../i18n";
+import type { Reaction } from "../emoji";
+import { CheckIcon, CloseIcon, NextIcon, SendIcon, ShieldIcon, SmileIcon } from "../icons";
+import { icebreakers, num, type Key, type Lang, type T } from "../i18n";
 import type { Result } from "../api";
 import type { ChatState } from "../session";
+import { useShield } from "../shield";
+import { Bubble, summary } from "./Message";
+import { Picker } from "./Picker";
 import { SafetySheet } from "./Safety";
 
-export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock, onReport }: {
-  t: T; lang: Lang; chat: ChatState; onSend: (text: string) => void;
+const refusals: Record<string, Key> = {
+  link: "reject_link", phone: "reject_link", long: "reject_long", severe: "reject_severe",
+  scam: "reject_scam", spam: "reject_spam", paused: "reject_paused",
+};
+
+export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTyping, onNext, onHome, onBlock, onReport }: {
+  t: T; lang: Lang; chat: ChatState; onSend: (text: string, extra?: { gif?: number; re?: string }) => void;
+  onReact: (id: string, on: Reaction) => void; onUnsend: (id: string) => void; onSeen: () => void;
   onTyping: () => void; onNext: () => void; onHome: () => void;
-  onBlock: () => Promise<Result>; onReport: (reason: string, note: string) => Promise<Result>;
+  onBlock: () => Promise<Result>; onReport: (reason: string, note: string, marked?: string) => Promise<Result>;
 }) {
   const [sheet, setSheet] = useState<null | "menu" | "report">(null);
   const [shown, setShown] = useState<string[]>([]); // hidden messages tapped open
@@ -16,6 +26,12 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
   const [countdown, setCountdown] = useState(0);
   const [dismissed, setDismissed] = useState(0); // which refusal has been answered
   const [unseen, setUnseen] = useState(false); // something new below what is on screen
+  const [tools, setTools] = useState(""); // the message whose actions are open
+  const [replyTo, setReplyTo] = useState("");
+  const [marked, setMarked] = useState(""); // the message a report is about
+  const [picker, setPicker] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const covered = useShield();
   const atEnd = useRef(true);
   const list = useRef<HTMLDivElement>(null);
   const { messages, typing, rejected } = chat;
@@ -36,12 +52,42 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
   }, [last?.id]);
   useLayoutEffect(() => {
     if (atEnd.current) toEnd();
-  }, [typing, left, unseen]);
+  }, [typing, left, unseen, tools, picker, replyTo]);
+
+  // "Seen" only when the newest message really is on an open screen.
+  useEffect(() => {
+    const saw = () => atEnd.current && onSeen();
+    saw();
+    document.addEventListener("visibilitychange", saw);
+    return () => document.removeEventListener("visibilitychange", saw);
+  }, [last?.id, unseen, chat.offline]);
+
+  // New messages in a background tab are counted in its title.
+  const heard = messages.filter((m) => !m.mine).length;
+  const known = useRef(heard);
+  useEffect(() => {
+    const show = () => {
+      if (!document.hidden) known.current = heard;
+      const n = heard - known.current;
+      document.title = n > 0 ? `(${num(lang, n)}) MeetMate` : "MeetMate";
+    };
+    show();
+    document.addEventListener("visibilitychange", show);
+    return () => { document.removeEventListener("visibilitychange", show); document.title = "MeetMate"; };
+  }, [heard]);
+
+  // The box grows with what is written.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "";
+    el.style.height = `${Math.min(el.scrollHeight + 2, 140)}px`;
+  }, [draft, picker]);
 
   // Give a refused message back to edit, unless something new is being typed.
   useLayoutEffect(() => {
     // A severe message is not handed back.
-    if (rejected && rejected.reason !== "severe") setDraft((d) => d || rejected.text);
+    if (rejected && rejected.reason !== "severe" && rejected.reason !== "scam") setDraft((d) => d || rejected.text);
   }, [rejected?.n]);
 
   // The other side left while "Next" was counting down: go on to the next chat.
@@ -60,10 +106,34 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
     const text = draft.trim();
     if (!text || chat.restoring) return;
     setDraft("");
-    onSend(text);
+    onSend(text, { re: replyTo || undefined });
+    setReplyTo("");
   }
 
-  const lastMine = [...messages].reverse().find((m) => m.mine);
+  function sendGif(gif: number) {
+    if (chat.restoring) return;
+    onSend("", { gif, re: replyTo || undefined });
+    setReplyTo("");
+    setPicker(false);
+  }
+
+  function addEmoji(e: string) {
+    const el = box.current;
+    const [from, to] = el ? [el.selectionStart, el.selectionEnd] : [draft.length, draft.length];
+    if ((draft.length - (to - from)) + e.length > 1000) return;
+    setDraft(draft.slice(0, from) + e + draft.slice(to));
+    requestAnimationFrame(() => el?.setSelectionRange(from + e.length, from + e.length));
+  }
+
+  // The badge says what was compared, not that it is proven.
+  const badge = chat.peer && t("peerChecked", { who: t(`gender_${chat.peer}`) });
+
+  const byId = new Map(messages.map((m) => [m.id, m]));
+  const mine = messages.filter((m) => m.mine);
+  const lastMine = mine.at(-1);
+  // The server says which of mine they saw last.
+  const seen = !!lastMine && chat.seen === lastMine.id;
+
   const banner = left ? null
     : chat.restoring ? "restoring"
     : chat.offline ? "offline"
@@ -76,9 +146,12 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
     <main class="screen chat">
       <header class="chat-head">
         <span class="dot" data-off={left || chat.peerAway || chat.offline || chat.restoring} />
-        <h1 tabIndex={-1}>{t("chatTitle")}</h1>
+        <div class="who">
+          <h1 tabIndex={-1}>{t("chatTitle")}</h1>
+          {badge && <p class="badge meta"><CheckIcon />{badge}</p>}
+        </div>
         {!left && !chat.restoring && (
-          <button class="btn-safety" aria-haspopup="dialog" onClick={() => { setCountdown(0); setSheet("menu"); }}>
+          <button class="btn-safety" aria-haspopup="dialog" onClick={() => { setCountdown(0); setMarked(""); setSheet("menu"); }}>
             <ShieldIcon />{t("safety")}
           </button>
         )}
@@ -89,7 +162,8 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
           : banner && t(banner)}
       </p>
 
-      <div class="messages" ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}
+      {covered && <div class="cover" role="status"><p>{t("covered")}</p></div>}
+      <div class="messages" onContextMenu={(e) => e.preventDefault()} onCopy={(e) => e.preventDefault()} ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}
         onScroll={(e) => {
           const el = e.currentTarget;
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
@@ -103,18 +177,14 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
             </div>
           )}
           {messages.map((m) => (
-            <div key={`${m.mine}${m.id}`} class={`msg ${m.mine ? "mine" : "theirs"}`}>
-              <span class="sr-only">{m.mine ? t("you") : t("them")}: </span>
-              {m.hidden && !shown.includes(m.id)
-                ? <button class="bubble veiled" onClick={() => setShown([...shown, m.id])}>{t("hidden")}</button>
-                : <p class="bubble" dir="auto">{m.text}</p>}
-              {m === lastMine && (
-                <span class="state">
-                  {m.state === "sending" ? <ClockIcon /> : <CheckIcon />}
-                  {t(m.state === "sending" ? "sending" : "sent")}
-                </span>
-              )}
-            </div>
+            <Bubble key={`${m.mine}${m.id}`} t={t} lang={lang} m={m} quoted={m.re ? byId.get(m.re) : undefined}
+              open={tools === m.id} shown={shown.includes(m.id)} canAct={!left && !chat.offline && !chat.restoring}
+              state={m === lastMine && !m.gone ? (m.state === "sending" ? "sending" : seen ? "seen" : "sent") : ""}
+              onOpen={() => setTools(tools === m.id ? "" : m.id)} onShow={() => setShown([...shown, m.id])}
+              onReact={(r) => { onReact(m.id, r); setTools(""); }}
+              onReply={() => { setReplyTo(m.id); setTools(""); box.current?.focus(); }}
+              onUnsend={() => { onUnsend(m.id); setTools(""); if (replyTo === m.id) setReplyTo(""); }}
+              onReport={() => { setTools(""); setCountdown(0); setMarked(m.id); setSheet("report"); }} />
           ))}
           {typing && <p class="typing quiet">{t("typing")}</p>}
         </div>
@@ -129,7 +199,7 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
             <button class="btn-primary" onClick={chat.closedEnd ? onHome : onNext}>{t(chat.closedEnd ? "home" : "findNew")}</button>
             <div class="ended-links">
               {!chat.closedEnd && <button class="btn-text start" onClick={onHome}>{t("home")}</button>}
-              {chat.reportable && <button class="btn-text" onClick={() => setSheet("report")}>{t("reportThis")}</button>}
+              {chat.reportable && <button class="btn-text" onClick={() => { setMarked(""); setSheet("report"); }}>{t("reportThis")}</button>}
             </div>
           </div>
         ) : countdown > 0 ? (
@@ -139,30 +209,41 @@ export function Chat({ t, lang, chat, onSend, onTyping, onNext, onHome, onBlock,
           </div>
         ) : (
           <>
-            {(reason === "link" || reason === "phone" || reason === "long" || reason === "severe") && (
-              <p class="error" role="alert">{t(`reject_${reason === "phone" ? "link" : reason}`)}</p>
+            {reason in refusals && (
+              <p class="error" role="alert">{t(refusals[reason])}</p>
+            )}
+            {replyTo && (
+              <div class="replying">
+                <p><span class="quiet meta">{t("replyingTo")}</span><span class="replying-text">{summary(t, lang, byId.get(replyTo))}</span></p>
+                <button type="button" class="btn-icon" aria-label={t("replyCancel")} onClick={() => setReplyTo("")}><CloseIcon /></button>
+              </div>
             )}
             <form class="composer" onSubmit={submit}>
               <button type="button" class="btn-next" onClick={() => setCountdown(3)} aria-label={`${t("next")}: ${t("nextLabel")}`}>
                 <NextIcon /><span>{t("next")}</span>
               </button>
-              <input value={draft} maxLength={1000} placeholder={t("placeholder")} aria-label={t("inputLabel")}
+              <textarea ref={box} rows={1} value={draft} maxLength={1000} placeholder={t("placeholder")} aria-label={t("inputLabel")}
                 autocomplete="off" enterkeyhint="send" dir="auto"
+                onFocus={() => matchMedia("(pointer: coarse)").matches && setPicker(false)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) submit(e); }}
                 onInput={(e) => {
                   setDraft(e.currentTarget.value);
                   setDismissed(rejected?.n ?? 0);
                   if (e.currentTarget.value) onTyping();
                 }} />
+              <button type="button" class="btn-icon btn-smile" aria-label={t("emojiAndGif")} aria-expanded={picker} aria-controls="picker"
+                onClick={() => { if (!picker) box.current?.blur(); setPicker(!picker); }}><SmileIcon /></button>
               {/* preventDefault on pointer down keeps the phone keyboard open. */}
               <button type="submit" class="btn-send" aria-label={t("send")} onPointerDown={(e) => e.preventDefault()}>
                 <SendIcon />
               </button>
             </form>
+            {picker && <Picker t={t} lang={lang} onEmoji={addEmoji} onGif={sendGif} />}
           </>
         )}
       </div>
 
-      {sheet && <SafetySheet t={t} lang={lang} start={sheet} onClose={() => setSheet(null)} onBlock={onBlock} onReport={onReport} />}
+      {sheet && <SafetySheet t={t} lang={lang} start={sheet} marked={marked && summary(t, lang, byId.get(marked))} onClose={() => setSheet(null)} onBlock={onBlock} onReport={(reason, note) => onReport(reason, note, marked)} />}
     </main>
   );
 }

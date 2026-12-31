@@ -53,6 +53,22 @@ The finished version, with the gender lists and the 2-minute deletion rule (stil
 | 5,000, then SIGTERM | 3 min | 1.6 / 4.7 ms | 1 ms / 0.24 s | 136,426 | 0 | 405 MiB | met |
 | 10,000, 3,000 dropped, 500 slow | 10 min | 4.8 / 8.7 ms | 1 ms / 0.15 s | 669,839 | 0 | 818 MiB | met |
 
+With the new chat features, 31 December 2026. The simulated people also sent "seen" for every message, reacted to 1 in 5 and sent
+a GIF 1 time in 10:
+
+| Users | Held | Delay 95% / 99% | Match median / 95% | Messages | Lost | Peak memory | Result |
+|---|---|---|---|---|---|---|---|
+| 10,000, 3,000 dropped, 500 slow | 4 min | 4.0 / 8.1 ms | 1 ms / 0.13 s | 272,151 | 0 | 945 MiB | **failed**: the spam guard kept 123 MiB after everyone left |
+| the same, after making the guard smaller | 4 min | 4.6 / 8.4 ms | 1 ms / 0.13 s | 271,846 | 0 | 926 MiB | met |
+
+Memory was still rising slowly when the 4 minutes ended, so a longer run is needed to see where it levels off.
+
+## What 1,000,000 users means
+
+Not tested, and not possible on one server. What matters is how many are connected **at once**. If 1% of a million registered
+people are online together, that is 10,000, which is what was measured here. A million at once would need roughly 100 servers of
+this size plus a shared matcher and database, which this version does not have. Do not advertise it.
+
 **Highest proven: 12,000 people** for 30 minutes before the fixes and 5 minutes after them. The finished version was measured up to
 10,000. An earlier try at this last run was thrown away because the laptop went to sleep.
 

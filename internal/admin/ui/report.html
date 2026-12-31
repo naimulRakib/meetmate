@@ -27,7 +27,7 @@
 
 <h2>Transcript</h2>
 {{if $d.Transcript}}<ol class="transcript">{{range $d.Transcript}}
-  <li class="{{if eq .From "Reported"}}reported{{end}}"><b>{{.From}}</b> <span class="text" dir="auto">{{.Text}}</span></li>
+  <li class="{{if eq .From "Reported"}}reported{{end}}"><b>{{.From}}</b> <span class="text" dir="auto">{{.Text}}{{if .Marked}} <strong>[the report is about this message]</strong>{{end}}{{if .Unsent}} <strong>[taken back by the writer]</strong>{{end}}</span></li>
 {{end}}</ol>{{else}}<p>No messages. {{if eq $d.Reason "under18"}}Under-18 holds record only that it happened.{{end}}</p>{{end}}
 
 {{if $d.Pass}}

@@ -6,8 +6,8 @@ import type { Key, Lang, T } from "../i18n";
 const reasons = ["harassment", "threat", "obscene", "under18", "spam", "other"] as const;
 
 /** The bottom sheet with Block and Report. */
-export function SafetySheet({ t, lang, start, onClose, onBlock, onReport }: {
-  t: T; lang: Lang; start: "menu" | "report"; onClose: () => void;
+export function SafetySheet({ t, lang, start, marked, onClose, onBlock, onReport }: {
+  t: T; lang: Lang; start: "menu" | "report"; marked?: string; onClose: () => void;
   onBlock: () => Promise<Result>; onReport: (reason: string, note: string) => Promise<Result>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -68,6 +68,7 @@ export function SafetySheet({ t, lang, start, onClose, onBlock, onReport }: {
             onInput={(e) => setNote(e.currentTarget.value)} />
           <p class="quiet meta count">{t("noteCount", { n: [...note].length })}</p>
           <div class="sheet-actions">
+            {marked && <p>{t("reportMarked")} <q class="quoted">{marked}</q></p>}
             <p>{t("reportSees")}</p>
             {error && <p class="error" role="alert">{t(error)}</p>}
             <button class="btn-primary" disabled={busy}>{busy ? t("sending_") : t("sendReport")}</button>

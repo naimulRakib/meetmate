@@ -49,6 +49,7 @@ func (s *Server) stat(r *http.Request, name string) {
 
 type safetyForm struct {
 	Room   string `json:"room"`
+	Marked string `json:"marked"` // id of one message the report is about
 	Reason string `json:"reason"`
 	Note   string `json:"note"`
 	Text   string `json:"text"`
@@ -79,7 +80,7 @@ func (s *Server) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The transcript is the server's own copy; nothing from the client is used.
-	peer, lines, err := s.hub.Claim(p.ID, f.Room)
+	peer, lines, err := s.hub.Claim(p.ID, f.Room, f.Marked)
 	switch {
 	case errors.Is(err, chat.ErrReported):
 		fail(w, http.StatusConflict, "already_reported")

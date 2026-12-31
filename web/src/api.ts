@@ -33,7 +33,8 @@ export const requestCode = (email: string, consent: boolean) => call("POST", "/a
 export const verifyCode = (email: string, code: string) => call("POST", "/api/otp/verify", { email, code });
 export const testLogin = () => call("POST", "/api/test-login");
 export const deleteData = () => call("DELETE", "/api/me");
-export const reportChat = (room: string, reason: string, note: string) => call("POST", "/api/report", { room, reason, note });
+export const reportChat = (room: string, reason: string, note: string, marked: string) =>
+  call("POST", "/api/report", { room, reason, note, marked });
 export const blockPeer = (room: string) => call("POST", "/api/block", { room });
 export const sendAppeal = (text: string) => call("POST", "/api/appeal", { text });
 export const warningSeen = () => call("POST", "/api/warning/seen", {});

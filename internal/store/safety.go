@@ -40,6 +40,9 @@ func Urgent(reason string) bool { return reason == "threat" || reason == "under1
 type Line struct {
 	From string `json:"from"` // "Reporter" or "Reported"
 	Text string `json:"text"`
+	// Unsent was taken back by its writer; Marked is what the report points at.
+	Unsent bool `json:"unsent,omitempty"`
+	Marked bool `json:"marked,omitempty"`
 }
 
 type NewReport struct {

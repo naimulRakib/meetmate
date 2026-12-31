@@ -23,15 +23,18 @@ const (
 	Clean    Level = iota
 	Mild           // delivered hidden
 	Severe         // not delivered
+	Scam           // money or account fraud: not delivered
 	Underage       // not delivered, ends the chat
 )
 
-var files = []string{"mild.txt", "severe.txt", "underage.txt", "underage-except.txt"}
+var files = []string{"mild.txt", "severe.txt", "underage.txt", "underage-except.txt", "scam.txt", "caution.txt"}
 
 type lists struct {
 	words    *automaton
 	underage []*regexp.Regexp
 	except   []*regexp.Regexp
+	scam     []*regexp.Regexp
+	caution  []*regexp.Regexp
 	stamp    string // names, sizes and times of the files read
 }
 
@@ -82,7 +85,8 @@ func (f *Filter) Reload() (changed bool, err error) {
 		}
 	}
 	next.words.build()
-	for name, into := range map[string]*[]*regexp.Regexp{"underage.txt": &next.underage, "underage-except.txt": &next.except} {
+	for name, into := range map[string]*[]*regexp.Regexp{"underage.txt": &next.underage, "underage-except.txt": &next.except,
+		"scam.txt": &next.scam, "caution.txt": &next.caution} {
 		lines, err := read(filepath.Join(f.dir, name))
 		if err != nil {
 			return false, err
@@ -118,14 +122,33 @@ func read(path string) ([]string, error) {
 // Check says how a message should be treated.
 func (f *Filter) Check(text string) Level {
 	l := f.current.Load()
-	if l.saysUnderage(text) {
+	s := sentence(text)
+	if l.saysUnderage(s) {
 		return Underage
+	}
+	if matches(l.scam, s) {
+		return Scam
 	}
 	worst := Clean
 	for _, words := range variants(text) {
 		worst = max(worst, l.words.find(" "+strings.Join(words, " ")+" "))
 	}
 	return worst
+}
+
+// Caution reports whether the reader should be reminded not to give money, codes
+// or IDs to a stranger.
+func (f *Filter) Caution(text string) bool {
+	return matches(f.current.Load().caution, sentence(text))
+}
+
+func matches(list []*regexp.Regexp, s string) bool {
+	for _, re := range list {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
 }
 
 // base is the normalization everything starts from: compatibility forms (full

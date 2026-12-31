@@ -1,0 +1,26 @@
+# Money and account scams. Never delivered; the sender is told.
+# One regular expression per line, on the same prepared text as underage.txt:
+# lower case, 0-9 digits, no apostrophes, sentence ends as " . ".
+# {wallet} = bKash, Nagad, Rocket, Upay in Bangla or Banglish.
+# A wallet's name alone is fine: "bkash e chakri kori", "শিশুর বিকাশ".
+
+# Asking for money through a wallet
+(?:^| ){wallet}(?: [^ .]+){0,4} (?:pathao|pathaw|pathan|patha|dao|daw|den|diba|send|pay|transfer|cashout|cash|recharge|পাঠাও|পাঠান|দাও|দেন|দিন|দিবা|সেন্ড|রিচার্জ)(?: |$)
+(?:^| )(?:send|pay|transfer|pathao|patha|পাঠাও|পাঠান)(?: [^ .]+){0,4} {wallet}(?: |$)
+(?:^| )(?:taka|tk|bdt|টাকা)(?: [^ .]+){0,3} {wallet}(?: [^ .]+)? (?:koro|kor|koren|kore|করো|কর|করেন|করে)(?: |$)
+(?:^| ){wallet}(?: [^ .]+){0,2} (?:number|nmbr|nambar|num|no|account|নম্বর|নাম্বার|নাম্বারে|নম্বরে)(?: |$)
+(?:^| )(?:amake|amk|আমাকে|amay)(?: [^ .]+){0,3} (?:taka|tk|টাকা) (?:dao|daw|den|pathao|patha|dhar|দাও|দেন|পাঠাও|ধার)(?: |$)
+(?:^| )(?:send|give|lend) me(?: [^ .]+){0,3} (?:money|taka|tk|bdt)(?: |$)
+(?:^| )(?:vul|bhul|ভুল)(?: [^ .]+){0,4} (?:taka|tk|টাকা)(?: [^ ]+){0,6} (?:ferot|fert|back|ফেরত)(?: |$)
+
+# Codes and PINs
+(?:^| )(?:otp|pin|পিন|ওটিপি|cvv|verification code)(?: [^ .]+){0,3} (?:dao|daw|den|bolo|bol|pathao|send|share|দাও|দেন|বলো|পাঠাও)(?: |$)
+(?:^| )(?:send|give|share|tell)(?: [^ .]+){0,3} (?:otp|pin|cvv|verification code)(?: |$)
+
+# Prizes, easy income, betting, crypto
+(?:^| )(?:lottery|লটারি|jackpot)(?: [^ .]+){0,4} (?:jitecho|jitechen|jitsen|won|win|জিতেছ|জিতেছেন)(?: |$)
+(?:^| )(?:you|u) (?:have |ve )?won(?: [^ .]+){0,4} (?:prize|taka|tk|iphone|gift|lottery|dollars?)(?: |$)
+(?:^| )(?:1xbet|melbet|mostbet|1win|betwinner|crickex|babu88)(?: |$)
+(?:^| )(?:earn|income|আয়)(?: [^ .]+){0,5} (?:daily|per day|protidin|ghore boshe|প্রতিদিন|ঘরে বসে)(?: |$)
+(?:^| )(?:protidin|daily|ghore boshe|প্রতিদিন|ঘরে বসে)(?: [^ .]+){0,4} (?:earn|income|আয়)(?: |$)
+(?:^| )(?:double|dwigun|দ্বিগুণ)(?: [^ .]+){0,3} (?:investment|money|taka|টাকা)(?: |$)

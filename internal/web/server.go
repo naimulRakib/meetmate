@@ -42,6 +42,7 @@ type Server struct {
 	origins map[string]bool
 	asks    *auth.IPLimit
 	checks  *auth.IPLimit
+	zip     zipped
 }
 
 func New(cfg config.Config, s store.Store, sender mail.Sender, hub *chat.Hub) *Server {
@@ -363,5 +364,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(file, ".webmanifest") {
 		w.Header().Set("Content-Type", "application/manifest+json")
 	}
-	http.ServeFile(w, r, file)
+	if !s.zip.serve(w, r, file) {
+		http.ServeFile(w, r, file)
+	}
 }

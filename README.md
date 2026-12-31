@@ -77,14 +77,27 @@ Each decision closes only the report you opened. An under-18 hold ends only with
 
 After choosing "ছেলে" or "মেয়ে" (Settings or preferences) a person can tap "Camera দিয়ে দেখো".
 They blink twice and a small trained model guesses man or woman. About 4 MB is loaded from this
-server on the first tap, and it all runs in their browser: no picture or result is sent, stored or
-shown to the other person.
+server on the first tap, and it all runs in their browser: no picture is sent or stored. If the guess
+matches, a tick is turned on, and the other person in a chat sees "মেয়ে, camera check করা". Only
+that yes or no goes to the server, and only into its memory. No check, no tick.
 
-- It is a guess, not proof. A video, a fake camera or a changed page can fool it, and its accuracy
+- A tick is a guess, not proof. A video, a fake camera or a changed page can fool it, and its accuracy
   on Bangladeshi students has not been measured.
 - Browsers give the camera only to https and localhost. On the phone link (`http://192.168...`)
   the page explains that and nothing else changes.
 - Model files and licences are in `web/public/face/`.
+
+## What the chat can do
+
+Emoji, 24 built-in GIFs, replies, reactions, take back, "seen", and longer messages (Shift+Enter for a
+new line). Tap a message for its actions. GIFs come from this server, so no outside service learns who
+chats; credits are in `web/public/CREDITS.txt`. Photos, files and voice are left out on purpose:
+nobody could check them before a stranger sees them.
+
+**Screenshots cannot be blocked on a website.** The chat is covered for 5 seconds when a computer's
+screenshot keys are pressed, is covered in the background, and cannot be copied or printed the usual
+way. Phone screenshots and photos of a screen still work. Only a native app can block them, and not
+on every phone.
 
 ## Opening hours and who runs it
 
@@ -109,6 +122,8 @@ the pages have no TLS.
 | `config/filter/mild.txt` | delivered hidden, tap to read | in a few seconds |
 | `config/filter/severe.txt` | not delivered | in a few seconds |
 | `config/filter/underage.txt`, `underage-except.txt` | under-18 statements and harmless look-alikes | in a few seconds |
+| `config/filter/scam.txt` | money, OTP and PIN scams: not delivered | in a few seconds |
+| `config/filter/caution.txt` | delivered with a "be careful" line | in a few seconds |
 | `config/emergency.json` | emergency numbers | after a restart |
 | `web/src/legal.ts` | rules, privacy, terms (**drafts**, see `LEGAL_TODO.md`) | after a restart |
 
@@ -138,7 +153,7 @@ Browser test and screenshots need Google Chrome installed:
     npm ci
     npm run build
     npm test         # the blink counter
-    npm run e2e      # chat flow, then report, ban, verify again, appeal, camera check (about 3 min)
+    npm run e2e      # chat flow, reports and bans, camera check, new chat features (about 4 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
 
 After `npx playwright install firefox webkit`, put `BROWSER=firefox` or

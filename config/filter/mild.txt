@@ -14,6 +14,12 @@ bastard
 dick
 slut
 whore
+dickhead
+motherfucking
+pussy
+boobs
+cunt
+cock
 
 # Banglish
 bokachoda
@@ -25,6 +31,37 @@ haramjada
 haramzada
 kuttar baccha
 shuorer baccha
+shuarer baccha
+kuttar bacha
+khankir pola
+khankir chele
+khankir baccha
+magir pola
+nodir pola
+notir pola
+choda
+chuda
+chodna
+chudna
+chudina
+chudirbhai
+chudir bhai
+chodanir pola
+gandu
+harami
+haramkhor
+bessha
+beshya
+bhoda
+voda
+putki
+pod mara
+tor mare
+randi
+bhosdike
+chutiya
+chutmarani
+baler
 
 # Bangla
 বাল
@@ -37,3 +74,26 @@ shuorer baccha
 হারামজাদা
 কুত্তার বাচ্চা
 শুয়োরের বাচ্চা
+বালের
+খানকির পোলা
+খানকির ছেলে
+মাগির পোলা
+নডির পোলা
+নটির পোলা
+চোদা
+চুদা
+চোদনা
+চুদিনা
+চুদির ভাই
+চোদানির পোলা
+গান্ডু
+হারামি
+হারামখোর
+হারামির বাচ্চা
+বেশ্যা
+ভোদা
+পুটকি
+পোদ মারা
+তোর মারে
+চুতমারানি
+শুয়োর

@@ -216,9 +216,10 @@ export function App() {
   if (screen === "talk" && chat.phase !== "off") {
     return (
       <Chat key={chat.search} t={t} lang={lang} chat={chat}
-        onSend={(text) => session.current.send(text)} onTyping={() => session.current.typingNow()}
+        onSend={(text, extra) => session.current.send(text, extra)} onReact={(id, on) => session.current.react(id, on)}
+        onUnsend={(id) => session.current.unsend(id)} onSeen={() => session.current.sawNow()} onTyping={() => session.current.typingNow()}
         onNext={() => session.current.next(loadPrefs())} onHome={goHome}
-        onBlock={() => session.current.block()} onReport={(reason, note) => session.current.report(reason, note)} />
+        onBlock={() => session.current.block()} onReport={(reason, note, marked) => session.current.report(reason, note, marked)} />
     );
   }
   return (
