@@ -65,6 +65,28 @@ func (m *Matcher) Leave(pass int64) (was bool) {
 	return was
 }
 
+// Free takes a pass out of the queue, if it is there, and reports whether it is
+// free to look for someone: false once it has been matched.
+func (m *Matcher) Free(pass int64) (free bool) {
+	m.do(func(q *queue) { q.leave(pass); free = !q.busy[pass] })
+	return free
+}
+
+// Together matches two people who asked for each other, whatever their other
+// wishes. It reports false if either has just been matched.
+func (m *Matcher) Together(a, b Seeker) (ok bool) {
+	m.do(func(q *queue) {
+		if q.busy[a.Pass] || q.busy[b.Pass] {
+			return
+		}
+		q.leave(a.Pass)
+		q.leave(b.Pass)
+		q.pair(a, b)
+		ok = true
+	})
+	return ok
+}
+
 // Release frees passes whose room has ended.
 func (m *Matcher) Release(passes ...int64) {
 	m.do(func(q *queue) {

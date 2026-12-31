@@ -29,14 +29,15 @@ export function TopBar({ t, onBack, children }: { t: T; onBack: () => void; chil
 export function Tag({ t, campus, gender }: { t: T; campus: string; gender: Gender }) {
   return (
     <span class="tag">
-      <span class="tag-campus">{campus}</span>{" "}
+      <span class="tag-campus">{campus || t("student")}</span>{" "}
       {gender && <span class="tag-who">{t(`tag_${gender}`)}<CheckIcon /></span>}
     </span>
   );
 }
 
-export function PrefsFields({ t, lang, campus, prefs, onChange }: {
-  t: T; lang: Lang; campus?: string; prefs: Prefs; onChange: (p: Prefs) => void;
+/** camera: offer the camera check too. Only Settings does; it should never look like a step on the way in. */
+export function PrefsFields({ t, lang, campus, camera, prefs, onChange }: {
+  camera?: boolean; t: T; lang: Lang; campus?: string; prefs: Prefs; onChange: (p: Prefs) => void;
 }) {
   const pick = (field: "gender" | "wants", none: Key) => (
     <div class="choices">
@@ -54,6 +55,11 @@ export function PrefsFields({ t, lang, campus, prefs, onChange }: {
           <h2>{t("myTag")}</h2>
           <Tag t={t} campus={campus} gender={prefs.checked ? prefs.gender : ""} />
           <p class="quiet meta">{t(prefs.checked && prefs.gender ? "myTagFull" : "myTagHint")}</p>
+          <label class="row">
+            <input type="checkbox" id="show" checked={prefs.show} aria-describedby="show-hint" onChange={(e) => onChange({ ...prefs, show: e.currentTarget.checked })} />
+            {t("showCampus")}
+          </label>
+          <p class="quiet meta" id="show-hint">{t("showHint")}</p>
         </section>
       )}
       <fieldset class="group" id="wants">
@@ -64,13 +70,13 @@ export function PrefsFields({ t, lang, campus, prefs, onChange }: {
         <legend>{t("gender")}</legend>
         {pick("gender", "unsaid")}
         <p class="quiet meta" id="gender-hint">{t("genderHint")}</p>
-        {prefs.gender && prefs.checked && (
+        {camera && prefs.gender && prefs.checked && (
           <div class="ticked">
             <p><CheckIcon />{t("tickOn", { who: t(`gender_${prefs.gender}`) })}</p>
             <button type="button" class="btn-text start" onClick={() => onChange({ ...prefs, checked: false })}>{t("tickOff")}</button>
           </div>
         )}
-        {prefs.gender && !prefs.checked && (
+        {camera && prefs.gender && !prefs.checked && (
           <FaceCheck key={prefs.gender} t={t} claimed={prefs.gender} onMatch={() => onChange({ ...prefs, checked: true })} />
         )}
       </fieldset>

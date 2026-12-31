@@ -1,9 +1,10 @@
 export type Scope = "own" | "all" | "other";
 export type Gender = "" | "man" | "woman"; // "" is not said, or as a wish, anyone
+// show: people of other campuses may see mine, if they show theirs.
 // checked: the camera check agreed with gender. Only that yes or no is kept, never a picture.
-export type Prefs = { scope: Scope; interests: number; gender: Gender; wants: Gender; checked: boolean };
+export type Prefs = { scope: Scope; interests: number; gender: Gender; wants: Gender; checked: boolean; show: boolean };
 
-const usual: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false };
+const usual: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false, show: false };
 const gender = (v: unknown): Gender => (v === "man" || v === "woman" ? v : "");
 
 // How the page looks. "" follows the phone. public/theme.js applies it.
@@ -25,7 +26,7 @@ export function loadPrefs(): Prefs {
     return {
       scope: p.scope === "own" || p.scope === "other" ? p.scope : "all",
       interests: Number.isInteger(p.interests) ? p.interests : 0,
-      gender: gender(p.gender), wants: gender(p.wants), checked: p.checked === true && gender(p.gender) !== "",
+      gender: gender(p.gender), wants: gender(p.wants), checked: p.checked === true && gender(p.gender) !== "", show: p.show === true,
     };
   } catch {
     return usual;

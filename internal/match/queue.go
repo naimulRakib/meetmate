@@ -354,11 +354,15 @@ func (q *queue) search(n *node, now time.Time) bool {
 	}
 	q.remove(n)
 	q.remove(best)
-	q.busy[n.Pass], q.busy[best.Pass] = true, true
-	q.remember(n.Pass, best.Pass)
-	q.remember(best.Pass, n.Pass)
-	q.pending = append(q.pending, Match{A: best.Seeker, B: n.Seeker})
+	q.pair(best.Seeker, n.Seeker)
 	return true
+}
+
+func (q *queue) pair(a, b Seeker) {
+	q.busy[a.Pass], q.busy[b.Pass] = true, true
+	q.remember(b.Pass, a.Pass)
+	q.remember(a.Pass, b.Pass)
+	q.pending = append(q.pending, Match{A: a, B: b})
 }
 
 func (q *queue) remember(pass, partner int64) {

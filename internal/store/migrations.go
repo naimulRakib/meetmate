@@ -2,7 +2,7 @@ package store
 
 // Migrations run in order, each once; PRAGMA user_version counts them. Never
 // edit one that has shipped: add a new one.
-var migrations = []string{schema1, schema2, schema3, schema4}
+var migrations = []string{schema1, schema2, schema3, schema4, schema5}
 
 // erasedSince is the version from which deletions overwrite their data.
 const erasedSince = 4
@@ -130,3 +130,20 @@ ALTER TABLE passes ADD COLUMN kept_until INTEGER;
 // No new columns: reaching version 4 makes migrate rebuild the file once, which
 // erases what earlier versions deleted.
 const schema4 = `SELECT 1;`
+
+// Two people who both asked to talk again. The id is random: the page turns it
+// into a made-up name that both see. A block ends it for good.
+const schema5 = `
+CREATE TABLE pairs (
+  id      INTEGER PRIMARY KEY,
+  low_id  INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
+  high_id INTEGER NOT NULL REFERENCES passes(id) ON DELETE CASCADE,
+  last_at INTEGER NOT NULL,
+  UNIQUE (low_id, high_id),
+  CHECK (low_id < high_id)
+);
+CREATE INDEX pairs_high ON pairs(high_id);
+CREATE TRIGGER pairs_blocked AFTER INSERT ON blocks BEGIN
+  DELETE FROM pairs WHERE low_id = new.low_id AND high_id = new.high_id;
+END;
+`

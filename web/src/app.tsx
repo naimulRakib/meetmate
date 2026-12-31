@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { me, warningSeen, type Me } from "./api";
+import { dropPair, me, warningSeen, type Me } from "./api";
 import { num, translator, type Lang } from "./i18n";
 import { Notice } from "./parts";
 import { forgetPrefs, loadPrefs, savePrefs, type Prefs } from "./prefs";
@@ -62,12 +62,14 @@ export function App() {
     });
   }, []);
 
-  // While closed, keep asking, so Home opens by itself.
+  // On Home, keep asking: while closed, so it opens by itself, and with people
+  // from before, to show when one of them is waiting.
+  const watch = screen === "home" && (who?.opensAt ? 30_000 : who?.pairs ? 10_000 : 0);
   useEffect(() => {
-    if (!who?.opensAt) return;
-    const id = setInterval(() => me().then((m) => m && setWho(m)), 30_000);
+    if (!watch) return;
+    const id = setInterval(() => !document.hidden && me().then((m) => m && setWho(m)), watch);
     return () => clearInterval(id);
-  }, [who?.opensAt]);
+  }, [watch]);
 
   // Matching was refused because of the hour: say so on Home.
   useEffect(() => {
@@ -126,16 +128,16 @@ export function App() {
     savePrefs(p);
     setPrefs(p);
   }
-  function search() {
+  function search(target = 0) {
     setScreen("talk");
-    session.current.search(loadPrefs());
+    session.current.search(loadPrefs(), target);
   }
   function goHome() {
     session.current.stop();
     setScreen("home");
     me().then(setWho);
   }
-  async function start() {
+  async function start(target = 0) {
     setNotice("");
     setOffline(false);
     setBusy(true);
@@ -145,7 +147,7 @@ export function App() {
     if (!m) setOffline(true);
     else if (m.restriction || m.warning) return; // their page takes over
     else if (m.verified && m.opensAt) return; // Home says when
-    else if (m.verified) search(); // one tap for returning users
+    else if (m.verified) search(target); // one tap for returning users
     else setScreen("verify");
   }
 
@@ -162,16 +164,17 @@ export function App() {
       }} />;
   }
   if (screen === "prefs") {
-    return <Preferences t={t} lang={lang} campus={who?.campus} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={search} />;
+    return <Preferences t={t} lang={lang} campus={who?.campus} prefs={prefs} onChange={changePrefs} onBack={goHome} onStart={() => search()} />;
   }
   if (screen === "settings") {
     return (
-      <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} campus={who?.campus} prefs={prefs} onPrefs={changePrefs}
+      <Settings t={t} lang={lang} operator={who?.operator} verified={!!who?.verified} campus={who?.campus} pairs={who?.pairs ?? []} prefs={prefs} onPrefs={changePrefs}
         onLang={changeLang} onBack={goHome} onInfo={setInfo}
+        onDrop={async (id) => { await dropPair(id); setWho((await me()) ?? who); }}
         onDeleted={(banned) => {
           setPrefs(forgetPrefs());
           setNotice(banned ? "deletedBanned" : "deleted");
-          setWho({ ...who, verified: false, campus: undefined, restriction: undefined, warning: undefined });
+          setWho({ ...who, verified: false, campus: undefined, pairs: undefined, restriction: undefined, warning: undefined });
           setScreen("home");
         }} />
     );
@@ -203,13 +206,16 @@ export function App() {
   if (screen === "talk" && chat.problem === "stopped") {
     return <Notice title={t("stoppedTitle")} hint={t("stoppedHint")} action={t("home")} onAction={goHome} />;
   }
+  if (screen === "talk" && chat.problem === "nopair") {
+    return <Notice title={t("nopairTitle")} hint={t("nopairHint")} action={t("findNew")} onAction={() => search()} />;
+  }
   if (screen === "talk" && chat.problem === "signedOut") {
     return <Notice title={t("signedOutTitle")} hint={t("signedOutHint")} action={t("verifyAgain")}
       onAction={() => { session.current.stop(); setScreen("verify"); }} />;
   }
   if (screen === "talk" && (chat.phase === "waiting" || chat.phase === "matched")) {
     return (
-      <Waiting key={chat.search} t={t} lang={lang} prefs={prefs} matched={chat.phase === "matched"}
+      <Waiting key={chat.search} t={t} lang={lang} prefs={prefs} target={chat.target} matched={chat.phase === "matched"}
         offline={chat.offline} onCancel={goHome} onWiden={(to) => session.current.widen(to)} />
     );
   }
@@ -218,12 +224,13 @@ export function App() {
       <Chat key={chat.search} t={t} lang={lang} chat={chat}
         onSend={(text, extra) => session.current.send(text, extra)} onReact={(id, on) => session.current.react(id, on)}
         onUnsend={(id) => session.current.unsend(id)} onSeen={() => session.current.sawNow()} onTyping={() => session.current.typingNow()}
+        onAgain={() => session.current.again()}
         onNext={() => session.current.next(loadPrefs())} onHome={goHome}
         onBlock={() => session.current.block()} onReport={(reason, note, marked) => session.current.report(reason, note, marked)} />
     );
   }
   return (
-    <Home t={t} online={who?.online ?? 0} busy={busy} verified={!!who?.verified} operator={who?.operator}
+    <Home t={t} lang={lang} pairs={who?.pairs ?? []} online={who?.online ?? 0} busy={busy} verified={!!who?.verified} operator={who?.operator}
       closed={who?.opensAt ? num(lang, new Date(who.opensAt * 1000).toLocaleString(lang === "bn" ? "bn-BD" : "en-GB",
         { timeZone: who.timeZone, day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" })) : ""} message={notice && t(notice)}
       error={offline ? t("err_network") : ""} onStart={start}

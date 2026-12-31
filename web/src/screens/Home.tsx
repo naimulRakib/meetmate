@@ -1,14 +1,17 @@
 import { Card } from "../Card";
-import type { Operator } from "../api";
+import { PairList } from "../again";
+import type { Operator, Pair } from "../api";
 import { SettingsIcon, ShieldIcon } from "../icons";
 import { Invite } from "../invite";
 import { Footer } from "../parts";
-import type { T } from "../i18n";
+import type { Lang, T } from "../i18n";
 
-export function Home({ t, online, closed, verified, operator, busy, message, error, onStart, onLang, onSettings, onInfo }: {
-  t: T; online: number; closed: string; verified: boolean; operator?: Operator; busy: boolean; message: string; error: string;
-  onStart: () => void; onLang: () => void; onSettings: () => void; onInfo: () => void;
+export function Home({ t, lang, pairs, online, closed, verified, operator, busy, message, error, onStart, onLang, onSettings, onInfo }: {
+  t: T; lang: Lang; pairs: Pair[]; online: number; closed: string; verified: boolean; operator?: Operator; busy: boolean; message: string; error: string;
+  onStart: (pair?: number) => void; onLang: () => void; onSettings: () => void; onInfo: () => void;
 }) {
+  const now = closed ? [] : pairs.filter((p) => p.waiting);
+  const later = closed ? [] : pairs.filter((p) => !p.waiting);
   return (
     <main class="screen home">
       <header class="topbar">
@@ -26,9 +29,11 @@ export function Home({ t, online, closed, verified, operator, busy, message, err
           {error && <p class="error" role="alert">{error}</p>}
           {closed
             ? <p class="lead" role="status"><strong>{t("closedTitle")}</strong><br /> {t("closedUntil", { time: closed })}</p>
-            : <p class="lead">{t("homeLine")}</p>}
+            : now.length > 0
+              ? <PairList t={t} lang={lang} pairs={now} onPick={(p) => onStart(p.id)} />
+              : <p class="lead">{t(verified ? "homeLineBack" : "homeLine")}</p>}
           {/* A first visit can still verify while closed. */}
-          <button class="btn-primary" onClick={onStart} disabled={busy || (!!closed && verified)}>
+          <button class="btn-primary" onClick={() => onStart()} disabled={busy || (!!closed && verified)}>
             {busy ? t("wait") : closed && verified ? t("closedTitle") : t("start")}
           </button>
           {!closed && online >= 100 && (
@@ -37,6 +42,8 @@ export function Home({ t, online, closed, verified, operator, busy, message, err
         </div>
         <Invite t={t} />
       </div>
+
+      {later.length > 0 && <PairList heading t={t} lang={lang} pairs={later} onPick={(p) => onStart(p.id)} />}
 
       <Footer t={t} operator={operator} />
     </main>

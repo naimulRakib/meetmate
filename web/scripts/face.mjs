@@ -50,7 +50,7 @@ try {
     assert.ok(u.requests.length > 0);
     const s = await stored(u.page);
     assert.deepEqual(Object.keys(s.local).sort().filter((k) => k !== "lang"), ["prefs"]);
-    assert.deepEqual(Object.keys(JSON.parse(s.local.prefs)).sort(), ["checked", "gender", "interests", "scope", "wants"]);
+    assert.deepEqual(Object.keys(JSON.parse(s.local.prefs)).sort(), ["checked", "gender", "interests", "scope", "show", "wants"]);
     assert.deepEqual([s.session, s.dbs, s.cookie], [0, 0, ""]);
     assert.deepEqual(u.errors, []);
     const text = await u.say.textContent();

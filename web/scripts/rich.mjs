@@ -11,9 +11,9 @@ let n = 0;
 
 const words = {
   bn: { start: "Chat শুরু করো", find: "খোঁজা শুরু করো", smile: "Emoji আর GIF", reply: "উত্তর দাও", back: "তুলে নাও", report: "Report করো", love: "ভালোবাসা",
-    badge: ["DU", "মেয়ে", "Mail আর camera check করা"], seen: "দেখেছে", gone: "Message তুলে নেওয়া হয়েছে", caution: "সাবধান:", scam: "OTP বা PIN চাওয়া যায় না", spam: "একই message বারবার", covered: "Chat ঢাকা আছে", tick: "টিক চালু" },
+    badge: ["DU", "মেয়ে", "Mail আর camera check করা"], seen: "দেখেছে", gone: "Message তুলে নেওয়া হয়েছে", caution: "সাবধান:", scam: "OTP বা PIN চাওয়া যায় না", spam: "একই message বারবার", covered: "Chat ঢাকা আছে" },
   en: { start: "Start chatting", find: "Start looking", smile: "Emoji and GIFs", reply: "Reply", back: "Take back", report: "Report", love: "Love",
-    badge: ["DU", "Female", "Mail verified, camera checked"], seen: "Seen", gone: "Message taken back", caution: "Careful:", scam: "You can’t ask for money", spam: "You can’t keep sending", covered: "The chat is covered", tick: "Tick is on" },
+    badge: ["DU", "Female", "Mail verified, camera checked"], seen: "Seen", gone: "Message taken back", caution: "Careful:", scam: "You can’t ask for money", spam: "You can’t keep sending", covered: "The chat is covered" },
 };
 
 async function person(lang, width, height, prefs) {
@@ -45,8 +45,8 @@ async function person(lang, width, height, prefs) {
 async function run(width, height, lang, full) {
   const w = words[lang];
   const a = await person(lang, width, height, { scope: "own", gender: "woman", checked: true });
-  await a.page.locator("#gender").scrollIntoViewIfNeeded();
-  await a.see(w.tick);
+  await a.page.locator("#my-tag .tag-who").waitFor();
+  assert.equal(await a.page.locator(".ticked, .face").count(), 0); // the camera check is only in Settings
   await a.shot("tick");
   const b = await person(lang, width, height, { scope: "own", gender: "man" });
   await a.press(w.find);

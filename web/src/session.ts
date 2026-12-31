@@ -1,5 +1,5 @@
 // The live connection and the state of the current search or chat.
-import { blockPeer, chatUrl, me, reportChat, type Result } from "./api";
+import { blockPeer, chatUrl, keepPair, me, reportChat, type Result } from "./api";
 import type { Reaction } from "./emoji";
 import type { Gender, Prefs } from "./prefs";
 
@@ -8,13 +8,16 @@ export type Message = {
   gif?: number; re?: string; warn?: boolean; gone?: boolean; my?: Reaction; their?: Reaction;
 };
 export type Phase = "off" | "waiting" | "matched" | "chat" | "ended" | "reported" | "blocked" | "underage";
-export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut" | "closed";
+export type Problem = null | "replaced" | "banned" | "warning" | "stopped" | "signedOut" | "closed" | "nopair";
 
 export type ChatState = {
   phase: Phase;
   search: number; // grows with each new search, to restart the waiting screen
   room: string;
   icebreaker: number;
+  target: number; // searching only for this pair
+  pair: number; // both agreed to talk again
+  asked: boolean; // I did
   campus: string; // short name of their campus, from the mail they verified
   peer: Gender; // set only when their camera check agreed with it
   seen: string; // the last of my messages they have seen
@@ -33,7 +36,7 @@ export type ChatState = {
 };
 
 const initial: ChatState = {
-  phase: "off", search: 0, room: "", icebreaker: 0, campus: "", peer: "", seen: "", messages: [], peerAway: false, typing: false,
+  phase: "off", search: 0, room: "", icebreaker: 0, target: 0, pair: 0, asked: false, campus: "", peer: "", seen: "", messages: [], peerAway: false, typing: false,
   offline: false, restoring: false, stopping: false, closingAt: 0, closedEnd: false, problem: null, reportable: false, danger: false, rejected: null,
 };
 
@@ -50,7 +53,7 @@ export class Session {
   private ws: WebSocket | null = null;
   private ready = false;
   private wanted = false; // should a socket be open?
-  private prefs: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false };
+  private prefs: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false, show: false };
   private leftRoom = "";
   private attempts = 0;
   private lastHeard = 0;
@@ -82,12 +85,13 @@ export class Session {
     this.timers[name] = window.setTimeout(fn, ms);
   }
 
-  search(prefs: Prefs) {
+  /** Look for anyone, or with target only for someone from before. */
+  search(prefs: Prefs, target = 0) {
     this.prefs = prefs;
     this.wanted = true;
     clearTimeout(this.timers.meet);
     this.set({
-      phase: "waiting", search: this.state.search + 1, room: "", messages: [], peerAway: false,
+      phase: "waiting", search: this.state.search + 1, target, room: "", messages: [], peerAway: false,
       typing: false, problem: null, restoring: false, rejected: null, closingAt: 0, closedEnd: false,
     });
     if (this.ready) this.join();
@@ -97,6 +101,7 @@ export class Session {
   /** Change what the search in progress accepts. */
   widen(to: Partial<Prefs>) {
     this.prefs = { ...this.prefs, ...to };
+    this.set({ target: 0 });
     if (this.ready) this.join();
   }
 
@@ -168,6 +173,14 @@ export class Session {
     this.search(prefs);
   }
 
+  /** Ask to talk to them again. They learn of it only if they ask too. */
+  async again(): Promise<boolean> {
+    const { room } = this.state;
+    const r = await keepPair(room);
+    if (r.ok && room === this.state.room) this.set({ asked: true, pair: r.body.pair ?? this.state.pair });
+    return r.ok;
+  }
+
   /** Send a report. The server uses its own copy of the chat. */
   async report(reason: string, note: string, marked = ""): Promise<Result> {
     const r = await reportChat(this.state.room, reason, note, marked);
@@ -207,8 +220,8 @@ export class Session {
   }
 
   private join() {
-    const { scope, interests, gender, wants, checked } = this.prefs;
-    this.transmit({ t: "join", scope, interests, gender, wants, checked });
+    const { scope, interests, gender, wants, checked, show } = this.prefs;
+    this.transmit({ t: "join", scope, interests, gender, wants, checked, show, pair: this.state.target || undefined });
   }
 
   private open() {
@@ -284,7 +297,7 @@ export class Session {
         this.onReady(f);
         break;
       case "matched":
-        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, campus: f.campus ?? "", peer: f.peer ?? "", seen: "", messages: [], peerAway: false });
+        this.set({ phase: "matched", room: f.room, icebreaker: f.icebreaker, pair: f.pair ?? 0, asked: false, campus: f.campus ?? "", peer: f.peer ?? "", seen: "", messages: [], peerAway: false });
         this.later("meet", MEET_MS, () => this.state.phase === "matched" && this.set({ phase: "chat" }));
         break;
       case "msg":
@@ -317,6 +330,9 @@ export class Session {
         break;
       case "seen":
         if (mine) this.set({ seen: f.id });
+        break;
+      case "kept":
+        if (mine) this.set({ pair: f.pair });
         break;
       case "typing":
         if (!mine) break;
@@ -352,6 +368,7 @@ export class Session {
         else if (f.code === "warning") this.fail("warning");
         else if (f.code === "shutting_down") this.fail("stopped");
         else if (f.code === "closed") this.fail("closed");
+        else if (f.code === "nopair") this.fail("nopair");
         else if (f.code === "unauthorized") this.fail("signedOut");
         else this.later("join", 1_000, () => this.state.phase === "waiting" && this.join());
         break;
@@ -369,7 +386,7 @@ export class Session {
         ? this.state.messages.filter((m) => m.state === "sending" && !history.some((h) => h.mine && h.id === m.id))
         : [];
       this.set({
-        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway, campus: f.campus ?? "", peer: f.peer ?? "", seen: f.seen ?? "",
+        phase: "chat", room: f.room, icebreaker: f.icebreaker, peerAway: !!f.peerAway, pair: f.pair ?? 0, campus: f.campus ?? "", peer: f.peer ?? "", seen: f.seen ?? "",
         messages: [...history, ...unsent],
       });
       // Same ids again, so the server never shows one twice.

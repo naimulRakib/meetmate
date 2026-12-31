@@ -112,6 +112,7 @@ type frame struct {
 	T, State, Room, ID, Text, Reason, Code string
 	Re, On, Peer, Campus, Seen             string
 	Gif                                    int
+	Pair                                   int64
 	Warn                                   bool
 	PeerAway, Hidden, Held                 bool
 	History                                []struct {

@@ -68,6 +68,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("POST /api/report", s.sameOrigin(s.report))
 	mux.HandleFunc("POST /api/block", s.sameOrigin(s.block))
+	mux.HandleFunc("POST /api/keep", s.sameOrigin(s.keep))
+	mux.HandleFunc("POST /api/pair/drop", s.sameOrigin(s.dropPair))
 	mux.HandleFunc("POST /api/appeal", s.sameOrigin(s.appeal))
 	mux.HandleFunc("POST /api/warning/seen", s.sameOrigin(s.seeWarning))
 	mux.HandleFunc("GET /ws", s.sameOrigin(s.socket))
@@ -181,9 +183,10 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	if ok {
 		body["verified"] = true
-		body["campus"] = campus.Name(p.CampusDomain) // others in a chat see it
+		body["campus"] = campus.Name(p.CampusDomain) // shown to the same campus, or if both choose so
 		body["inChat"] = s.hub.InRoom(p.ID)
 		s.standing(r, p.ID, body)
+		s.pairs(r, p.ID, body)
 		if s.cfg.CellURL != "" {
 			body["socket"] = s.cfg.CellURL // the chat goes straight to this cell
 		}

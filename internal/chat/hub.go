@@ -39,7 +39,9 @@ type in struct {
 	Interests uint64 `json:"interests"`
 	Gender    string `json:"gender"` // self-declared; used for matching only, never stored or logged
 	Wants     string `json:"wants"`
+	Pair      int64  `json:"pair"`    // look only for this person from before
 	Checked   bool   `json:"checked"` // their camera check agreed with Gender; only their browser knows
+	Show      bool   `json:"show"`    // people of other campuses may see mine, if they show theirs
 	Room      string `json:"room"`
 	ID        string `json:"id"`
 	Text      string `json:"text"`
@@ -68,6 +70,7 @@ type out struct {
 	Warn       bool    `json:"warn,omitempty"`   // talks about money, codes or IDs
 	Peer       string  `json:"peer,omitempty"`   // "man" or "woman", only after their camera check
 	Campus     string  `json:"campus,omitempty"` // the short name of the other side's campus, from their mail
+	Pair       int64   `json:"pair,omitempty"`   // they agreed to talk again; the page makes a name of it
 	Seen       string  `json:"seen,omitempty"`   // the last of my messages they have seen
 }
 
@@ -132,8 +135,10 @@ type room struct {
 	history    []message // ring, grown as needed: most chats are short
 	count      int       // messages ever put in the ring
 	seen       [2]recentIDs
+	pair       int64     // the two agreed to talk again
+	keep       [2]bool   // who asked for that so far
 	read       [2]string // the last message of the other side that each has seen
-	campus     [2]string // short names, shown to the other side
+	campus     [2]string // short names, or empty when they stay hidden
 	checked    [2]string // "man" or "woman" after a camera check, shown to the other side
 	lastTyping [2]time.Time
 }
@@ -204,8 +209,11 @@ type user struct {
 	pass   int64
 	conn   *conn
 	seeker match.Seeker
-	badge  string    // "man" or "woman" after a camera check
-	campus string    // short name, shown to the other side
+	badge  string // "man" or "woman" after a camera check
+	campus string // short name; see open for who may see it
+	show   bool   // chose to show it to other campuses too
+	want   int64  // waiting only for this pass, outside the queue
+	pairs  []store.Pair
 	ticket uint64    // non-zero while waiting
 	since  time.Time // when this search began
 	room   *room
@@ -400,7 +408,7 @@ func (h *Hub) attach(c *conn, pass int64) {
 		side := r.side(u)
 		peer := r.users[1-side]
 		ready = out{T: "ready", State: "chat", Room: r.id, Icebreaker: r.icebreaker,
-			History: r.entries(side), PeerAway: peer.conn == nil, Peer: r.checked[1-side], Campus: r.campus[1-side], Seen: r.read[1-side]}
+			History: r.entries(side), PeerAway: peer.conn == nil, Peer: r.checked[1-side], Campus: r.campus[1-side], Pair: r.pair, Seen: r.read[1-side]}
 		if peer.conn != nil {
 			peer.conn.send(out{T: "peer", State: "back"})
 		}
@@ -499,6 +507,22 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 		return
 	}
 
+	pairs, err := h.store.Pairs(ctx, pass)
+	if err != nil {
+		c.send(out{T: "error", Code: "busy"})
+		return
+	}
+	var want int64
+	for _, p := range pairs {
+		if p.ID == m.Pair {
+			want = p.Other
+		}
+	}
+	if m.Pair != 0 && want == 0 { // the other side has ended it, or it is too old
+		c.send(out{T: "error", Code: "nopair"})
+		return
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	u := h.users[pass]
@@ -515,7 +539,7 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 		h.stopWaiting(u)
 		c.send(out{T: "error", Code: "closed"})
 		return
-	case u.ticket != 0 && !h.matcher.Leave(pass):
+	case u.ticket != 0 && !h.matcher.Free(pass):
 		return // already matched; the room is on its way
 	}
 	if u.ticket == 0 {
@@ -526,10 +550,21 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	u.seeker = match.Seeker{Pass: pass, Campus: p.CampusID, Scope: scopeOf(m.Scope),
 		Interests: m.Interests, Gender: genderOf(m.Gender), Wants: genderOf(m.Wants), Blocked: blocked, Ticket: u.ticket}
 	u.campus, u.badge = campus.Name(p.CampusDomain), ""
+	u.show = m.Show
 	if m.Checked && u.seeker.Gender != match.Unsaid {
 		u.badge = m.Gender
 	}
-	if h.matcher.Join(u.seeker) != nil {
+	u.want, u.pairs = want, pairs
+	// Someone from before comes first: the one asked for, or one who asks for us.
+	for _, p := range pairs {
+		o := h.users[p.Other]
+		if o != nil && o.ticket != 0 && (o.want == pass && (want == 0 || want == p.Other) || o.want == 0 && want == p.Other) &&
+			h.matcher.Together(o.seeker, u.seeker) {
+			c.send(out{T: "waiting"})
+			return
+		}
+	}
+	if want == 0 && h.matcher.Join(u.seeker) != nil {
 		u.ticket = 0
 		c.send(out{T: "error", Code: "busy"})
 		return
@@ -537,10 +572,55 @@ func (h *Hub) join(ctx context.Context, c *conn, pass int64, session []byte, m i
 	c.send(out{T: "waiting"})
 }
 
+// WaitsFor reports whether other is waiting for pass and nobody else.
+func (h *Hub) WaitsFor(other, pass int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	u := h.users[other]
+	return u != nil && u.ticket != 0 && u.want == pass
+}
+
+// Keep notes that pass wants to talk to the other side of a chat again. Only
+// when both do is peer set; until then nobody is told.
+func (h *Hub) Keep(pass int64, roomID string) (peer int64, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, side, ok := h.member(pass, roomID)
+	if !ok {
+		return 0, false
+	}
+	r.keep[side] = true
+	if !r.keep[1-side] {
+		return 0, true
+	}
+	return r.passes[1-side], true
+}
+
+// Kept tells both sides of a chat that they can find each other again.
+func (h *Hub) Kept(pass int64, roomID string, pair int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r, _, ok := h.member(pass, roomID)
+	if !ok {
+		return
+	}
+	r.pair = pair
+	for _, p := range r.passes {
+		if u := h.users[p]; u != nil && u.conn != nil {
+			u.conn.send(out{T: "kept", Room: r.id, Pair: pair})
+		}
+	}
+}
+
 func (h *Hub) matched(m match.Match) {
-	waits := h.open(m)
+	waits, again := h.open(m)
 	if waits == nil {
 		return
+	}
+	if again {
+		if _, err := h.store.KeepPair(context.Background(), m.A.Pass, m.B.Pass, time.Now()); err != nil {
+			log.Printf("pair: %v", err)
+		}
 	}
 	// Daily totals only; nothing says who.
 	ctx, day := context.Background(), store.Day(time.Now())
@@ -553,8 +633,9 @@ func (h *Hub) matched(m match.Match) {
 	}
 }
 
-// open makes the room for a match and returns how long each side waited.
-func (h *Hub) open(m match.Match) (waits []time.Duration) {
+// open makes the room for a match and returns how long each side waited, and
+// whether they had agreed to talk again.
+func (h *Hub) open(m match.Match) (waits []time.Duration, again bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var users [2]*user
@@ -577,23 +658,31 @@ func (h *Hub) open(m match.Match) (waits []time.Duration) {
 				if u.conn != nil {
 					u.conn.send(out{T: "error", Code: "closed"})
 				}
-			default:
+			case u.want == 0: // one who waits for someone just goes on waiting
 				h.matcher.Join(u.seeker)
 			}
 		}
-		return nil
+		return nil, false
 	}
 	r := &room{id: rand.Text(), users: users, passes: [2]int64{m.A.Pass, m.B.Pass}, icebreaker: mrand.IntN(Icebreakers)}
 	h.rooms++
 	h.byID[r.id] = r
 	r.checked = [2]string{users[0].badge, users[1].badge}
-	r.campus = [2]string{users[0].campus, users[1].campus}
+	// A campus is shown to one's own campus, or when both chose to show it.
+	if m.A.Campus == m.B.Campus || users[0].show && users[1].show {
+		r.campus = [2]string{users[0].campus, users[1].campus}
+	}
+	for _, p := range users[1].pairs {
+		if p.Other == users[0].pass {
+			r.pair = p.ID
+		}
+	}
 	for side, u := range users {
 		waits = append(waits, time.Since(u.since))
 		u.ticket, u.room = 0, r
-		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker, Peer: r.checked[1-side], Campus: r.campus[1-side]})
+		u.conn.send(out{T: "matched", Room: r.id, Icebreaker: r.icebreaker, Peer: r.checked[1-side], Campus: r.campus[1-side], Pair: r.pair})
 	}
-	return waits
+	return waits, r.pair != 0
 }
 
 func (h *Hub) handle(c *conn, pass int64, m in, limit *bucket) {

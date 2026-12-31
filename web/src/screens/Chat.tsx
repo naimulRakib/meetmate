@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AskAgain } from "../again";
 import type { Reaction } from "../emoji";
 import { CloseIcon, NextIcon, SendIcon, ShieldIcon, SmileIcon } from "../icons";
 import { Tag } from "../parts";
@@ -15,10 +16,10 @@ const refusals: Record<string, Key> = {
   scam: "reject_scam", spam: "reject_spam", paused: "reject_paused",
 };
 
-export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTyping, onNext, onHome, onBlock, onReport }: {
+export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTyping, onAgain, onNext, onHome, onBlock, onReport }: {
   t: T; lang: Lang; chat: ChatState; onSend: (text: string, extra?: { gif?: number; re?: string }) => void;
   onReact: (id: string, on: Reaction) => void; onUnsend: (id: string) => void; onSeen: () => void;
-  onTyping: () => void; onNext: () => void; onHome: () => void;
+  onTyping: () => void; onAgain: () => Promise<boolean>; onNext: () => void; onHome: () => void;
   onBlock: () => Promise<Result>; onReport: (reason: string, note: string, marked?: string) => Promise<Result>;
 }) {
   const [sheet, setSheet] = useState<null | "menu" | "report">(null);
@@ -139,6 +140,8 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
     : chat.peerAway ? "peerAway"
     : chat.closingAt ? "closing"
     : chat.stopping ? "stopping" : null;
+  // Offered once both have said a few things, and for a while after the end.
+  const talked = Math.min(heard, mine.length) >= 3 && (!left || chat.reportable);
   const reason = rejected && rejected.n !== dismissed ? rejected.reason : "";
 
   return (
@@ -146,9 +149,9 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
       <header class="chat-head">
         <span class="dot" data-off={left || chat.peerAway || chat.offline || chat.restoring} />
         <div class="who">
-          <h1 tabIndex={-1}>{chat.campus ? <Tag t={t} campus={chat.campus} gender={chat.peer} /> : t("chatTitle")}</h1>
+          <h1 tabIndex={-1}>{!chat.restoring ? <Tag t={t} campus={chat.campus} gender={chat.peer} /> : t("chatTitle")}</h1>
           {/* What the tag rests on: a mail that was verified, a camera check that is only a guess. */}
-          {chat.campus && <p class="basis meta">{t(chat.peer ? "basisBoth" : "basisMail")}</p>}
+          {!chat.restoring && <p class="basis meta">{t(chat.peer ? "basisBoth" : "basisMail")}</p>}
         </div>
         {!left && !chat.restoring && (
           <button class="btn-safety" aria-haspopup="dialog" onClick={() => { setCountdown(0); setMarked(""); setSheet("menu"); }}>
@@ -161,6 +164,10 @@ export function Chat({ t, lang, chat, onSend, onReact, onUnsend, onSeen, onTypin
           ? t("closingBanner", { time: num(lang, new Date(chat.closingAt * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })) })
           : banner && t(banner)}
       </p>
+
+      {(talked || chat.pair > 0) && !chat.restoring && (
+        <AskAgain t={t} lang={lang} pair={chat.pair} asked={chat.asked} onAsk={onAgain} />
+      )}
 
       {covered && <div class="cover" role="status"><p>{t("covered")}</p></div>}
       <div class="messages" onContextMenu={(e) => e.preventDefault()} onCopy={(e) => e.preventDefault()} ref={list} role="log" aria-live="polite" aria-label={t("messages")} tabIndex={0}

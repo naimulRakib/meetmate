@@ -3,8 +3,10 @@ export type Ban = {
   appeal: "" | "open" | "rejected" | "accepted"; canAppeal: boolean;
 };
 export type Operator = { name: string; email: string };
+/** Someone who agreed to talk again; at is when they last did, waiting if they look for you now. */
+export type Pair = { id: number; at: number; waiting: boolean };
 export type Me = {
-  verified: boolean; campus?: string; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
+  verified: boolean; campus?: string; pairs?: Pair[]; inChat?: boolean; online?: number; restriction?: Ban; warning?: string;
   opensAt?: number; timeZone?: string; operator?: Operator; testLogin?: boolean; socket?: string; // opensAt is set only while closed
 };
 export type Result = { ok: true; body: any } | { ok: false; error: string; body: any };
@@ -42,5 +44,7 @@ export const deleteData = () => call("DELETE", "/api/me");
 export const reportChat = (room: string, reason: string, note: string, marked: string) =>
   call("POST", "/api/report", { room, reason, note, marked });
 export const blockPeer = (room: string) => call("POST", "/api/block", { room });
+export const keepPair = (room: string) => call("POST", "/api/keep", { room });
+export const dropPair = (pair: number) => call("POST", "/api/pair/drop", { pair });
 export const sendAppeal = (text: string) => call("POST", "/api/appeal", { text });
 export const warningSeen = () => call("POST", "/api/warning/seen", {});

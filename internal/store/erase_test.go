@@ -47,6 +47,7 @@ func TestUpdateErasesOldDeletions(t *testing.T) {
 		`PRAGMA secure_delete = 0`,
 		`INSERT INTO reports (reason, transcript, created_at) VALUES ('other', 'OLD-SECRET', 1)`,
 		`DELETE FROM reports`,
+		`DROP TRIGGER pairs_blocked`, `DROP TABLE pairs`, // came later
 		`PRAGMA user_version = 3`,
 	} {
 		if _, err := s.db.Exec(q); err != nil {

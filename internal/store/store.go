@@ -58,6 +58,7 @@ type Store interface {
 	Cleanup(ctx context.Context, now time.Time) error
 	Close() error
 
+	PairStore
 	Safety
 	Admin
 }

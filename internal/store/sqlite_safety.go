@@ -233,6 +233,7 @@ func (s *SQLite) DeleteData(ctx context.Context, passID int64, now time.Time) er
 		id := []any{passID}
 		if err := run(ctx, tx, id,
 			`DELETE FROM sessions WHERE pass_id = ?1`,
+			`DELETE FROM pairs WHERE low_id = ?1 OR high_id = ?1`,
 			// Their own blocks go; a block the other side also made stays theirs.
 			`UPDATE blocks SET by_low = 0 WHERE low_id = ?1`,
 			`UPDATE blocks SET by_high = 0 WHERE high_id = ?1`,
@@ -289,6 +290,7 @@ func (s *SQLite) Cleanup(ctx context.Context, now time.Time) error {
 			before int64
 		}{
 			{`DELETE FROM sessions WHERE expires_at <= ?`, now.Unix()},
+			{`DELETE FROM pairs WHERE last_at <= ?`, now.Add(-KeepPairs).Unix()},
 			// An undecided under-18 hold keeps its report: it has no text, and
 			// without it nobody would ever look.
 			{`DELETE FROM reports WHERE created_at <= ? AND NOT (status = 'open' AND reason = 'under18' AND room_id = ''

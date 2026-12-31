@@ -51,19 +51,29 @@ func TestCampusTag(t *testing.T) {
 	if _, m, _ := e.call("GET", "/api/me", "", "", ""); m["campus"] != nil {
 		t.Error("campus without a login", m)
 	}
-	a.join()
-	a.next("waiting")
-	b.join()
-	b.next("waiting")
-	if got := a.next("matched"); got.Campus != "unlisted.edu.bd" {
-		t.Error("a sees", got.Campus)
+	const show = `{"t":"join","scope":"all","show":true}`
+	meet := func(a, b person, aJoin, bJoin, aSees, bSees string) {
+		t.Helper()
+		a.send(aJoin)
+		a.next("waiting")
+		b.send(bJoin)
+		b.next("waiting")
+		if got := a.next("matched"); got.Campus != aSees {
+			t.Errorf("a sees %q, not %q", got.Campus, aSees)
+		}
+		if got := b.next("matched"); got.Campus != bSees {
+			t.Errorf("b sees %q, not %q", got.Campus, bSees)
+		}
+		if got := e.dial(b.cookie).next("ready"); got.Campus != bSees {
+			t.Errorf("after a reload b sees %q, not %q", got.Campus, bSees)
+		}
 	}
-	if got := b.next("matched"); got.Campus != "BUET" {
-		t.Error("b sees", got.Campus)
-	}
-	if got := e.dial(b.cookie).next("ready"); got.Campus != "BUET" {
-		t.Error("after a reload b sees", got.Campus)
-	}
+	const plain = `{"t":"join","scope":"all"}`
+	meet(a, b, show, show, "unlisted.edu.bd", "BUET") // both chose to
+	// One who shows it to someone who doesn't stays hidden, and so does the other.
+	meet(e.person("c@buet.ac.bd"), e.person("d@du.ac.bd"), show, plain, "", "")
+	meet(e.person("e@buet.ac.bd"), e.person("f@du.ac.bd"), plain, plain, "", "")
+	meet(e.person("g@buet.ac.bd"), e.person("h@cse.buet.ac.bd"), plain, plain, "BUET", "BUET") // the same campus
 }
 
 func TestRichMessages(t *testing.T) {

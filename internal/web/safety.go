@@ -49,6 +49,7 @@ func (s *Server) stat(r *http.Request, name string) {
 
 type safetyForm struct {
 	Room   string `json:"room"`
+	Pair   int64  `json:"pair"`
 	Marked string `json:"marked"` // id of one message the report is about
 	Reason string `json:"reason"`
 	Note   string `json:"note"`
