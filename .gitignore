@@ -6,4 +6,5 @@ screenshots/
 loadtest-results/
 .DS_Store
 /bin/
+/dist/
 *.mp4

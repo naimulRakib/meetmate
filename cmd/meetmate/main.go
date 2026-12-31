@@ -107,6 +107,11 @@ func run() error {
 		if err := db.Cleanup(context.Background(), time.Now()); err != nil {
 			log.Printf("cleanup: %v", err)
 		}
+		if cfg.DailyBackup {
+			if err := db.DailyBackup(context.Background(), time.Now()); err != nil {
+				log.Printf("DAILY BACKUP FAILED: %v", err)
+			}
+		}
 	}
 	clean()
 	tick := time.NewTicker(time.Hour)

@@ -499,3 +499,42 @@ func TestUnderageStatementSurvivesDeletion(t *testing.T) {
 		t.Error("kept for more than a year")
 	}
 }
+
+func TestDailyBackup(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx, day := context.Background(), time.Now()
+	copies := func() []string { f, _ := filepath.Glob(s.path + backupSuffix + "daily-*"); return f }
+	os.WriteFile(s.path+backupSuffix+"daily-"+day.Format("20060102")+".part", []byte("cut short"), 0o600)
+	for range 2 { // the second call of a day does nothing
+		if err := s.DailyBackup(ctx, day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(copies()) != 1 {
+		t.Fatal(copies())
+	}
+	if info, _ := os.Stat(copies()[0]); info.Mode().Perm() != 0o600 {
+		t.Error("others can read the copy", info.Mode())
+	}
+	restored, err := Open(copies()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restored.EnsureCampus(ctx, "du.ac.bd"); err != nil {
+		t.Error("the copy does not work", err)
+	}
+	restored.Close()
+	if err := s.DailyBackup(ctx, day.Add(24*time.Hour)); err != nil || len(copies()) < 2 {
+		t.Error("no copy the next day", err)
+	}
+	if err := s.Cleanup(ctx, day.Add(KeepBackups+time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.path + backupSuffix + "daily-" + day.Format("20060102")); err == nil {
+		t.Error("kept longer than promised")
+	}
+}

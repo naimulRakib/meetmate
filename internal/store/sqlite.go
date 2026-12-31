@@ -89,6 +89,24 @@ func (s *SQLite) migrate(now time.Time) error {
 	return s.emptyLog(context.Background())
 }
 
+// DailyBackup copies the database once a day, next to it. Cleanup removes the
+// copies after KeepBackups, like the ones made before a migration.
+func (s *SQLite) DailyBackup(ctx context.Context, now time.Time) error {
+	path := s.path + backupSuffix + "daily-" + now.Format("20060102")
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	part := path + ".part" // a copy cut short must not pass for a whole one
+	os.Remove(part)
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, part); err != nil {
+		return err
+	}
+	if err := os.Chmod(part, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(part, path)
+}
+
 // emptyLog moves the write-ahead log into the database and truncates it: the log
 // can still hold a page as it was before a deletion.
 func (s *SQLite) emptyLog(ctx context.Context) error {

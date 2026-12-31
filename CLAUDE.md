@@ -1,7 +1,8 @@
 # MeetMate
 
 Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
-Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo holds **phases 1 to 3** (2 = safety, 3 = safety gaps and load test). Do not deploy. Do not start phase 4.
+Motto: "নাম নেই, ক্যাম্পাস আছে।" This repo holds **phases 1 to 3** (2 = safety, 3 = safety gaps and load test). Claude never deploys:
+the owner does, with `deploy/GUIDE.md`. Do not start phase 4.
 
 Before adding features, run the existing tests and builds; fix failures and say so first.
 
@@ -10,7 +11,8 @@ Before adding features, run the existing tests and builds; fix failures and say 
 - One campus email code on first use, then a cookie. Returning users reach matching in one tap.
 - Chat messages live only in server RAM. Never in the database, logs or localStorage.
 - Never store or log a raw email address or OTP. Only exception: dev mode prints the OTP in the terminal.
-- Runs fully on the owner's computer: no cloud, Docker, paid service or deployment.
+- Runs fully on the owner's computer, and unchanged on one rented Linux server (owner's decision, 2026-12-31).
+  No Docker, no other cloud service except the mail provider.
 - Design target for later: 10,000 concurrent WebSockets on 2 vCPU / 4 GB RAM.
 
 ## Stack
@@ -20,11 +22,13 @@ Before adding features, run the existing tests and builds; fix failures and say 
 - One command starts everything. The Go server also serves the built frontend.
 - `.env.example` included. `.env` and `./data` are git-ignored.
 
-## Design: premium, light, calm
+## Design: premium, calm
 Idea: a student ID card with the name line left blank. That card is the one memorable element.
 Home shows it; while waiting a second blank card slides in; on a match the two meet edge to edge,
 then open into the chat. Keep everything else quiet.
-- Light theme only. CSS variables so dark can come later.
+- Light and dark (owner's request). Follows the phone unless chosen in Settings; `public/theme.js` sets it before the
+  first paint. Colours only as CSS variables, defined once for each theme. Dark: bg #0E1614, surface #18221F, ink #E4EBE8,
+  green #45B28C, red #F2958C, the same marigold. Text on green or red is `--surface`. Admin pages stay light.
 - bg #F7F9F8, surface #FFFFFF, ink #14231F, quiet #55645F, lines #DFE6E3, green #0E7C5A,
   marigold #F2B632 **only** for the card stamp and the online dot. One clear red for errors. No other hues.
 - Anek Bangla for Bangla and English, self-hosted woff2, subset. Few sizes. Bangla body >= 17px, line-height 1.6.
@@ -168,7 +172,7 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - `TEST_LOGIN=1` (owner's request) shows "Mail ছাড়া ঢোকো (শুধু test)" on Verify: a new pass each time on campus
   `test.invalid`. Dev mode only: the route does not exist otherwise, and production refuses to start with it.
 - Without it keep every production rule; refuse to start with no real email sender or no EMAIL_HMAC_KEY.
-- Every setting that changes when going online lives in `.env` and is listed in README "Going online later". Don't build it.
+- Every setting that changes when going online lives in `.env` and is listed in README "Going online".
 
 ## Done when
 - `go test -race ./...` passes, covering domain parsing, OTP limits, scope agreement, blocks, no user in two rooms,
@@ -239,4 +243,11 @@ happening and what to do next, in plain Bangla. Bangla by default, English toggl
 - People meet only inside their cell. Say so; use few, full cells.
 - The front door (`cmd/front`) has no database and logs nothing about people. The session cookie starts with the cell tag.
 - Cells grow only by multiples, with `tools/split`; it never changes the old file.
-- Never claim 1,000,000 is proven. It needs about 100 rented servers and a real test on them. Do not deploy.
+- Never claim 1,000,000 is proven. It needs about 100 rented servers and a real test on them.
+
+## Going online (`deploy/`)
+- `tools/package` builds one file for Linux; `install.sh` sets up or updates one Ubuntu server: systemd, Caddy for https,
+  firewall. Settings only in `/opt/meetmate/.env`, written on the server, never in the package.
+- `DAILY_BACKUP=1` copies the database next to it once a day; Cleanup removes copies after 30 days. The guide's copy on
+  the owner's computer must follow the same 30 days.
+- No visitor addresses in any log, including Caddy's. No swap and no crash dumps for the server: chats live in memory.

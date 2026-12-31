@@ -6,6 +6,18 @@ export type Prefs = { scope: Scope; interests: number; gender: Gender; wants: Ge
 const usual: Prefs = { scope: "all", interests: 0, gender: "", wants: "", checked: false };
 const gender = (v: unknown): Gender => (v === "man" || v === "woman" ? v : "");
 
+// How the page looks. "" follows the phone. public/theme.js applies it.
+export type Theme = "" | "light" | "dark";
+export function loadTheme(): Theme {
+  const v = localStorage.getItem("theme");
+  return v === "light" || v === "dark" ? v : "";
+}
+export function saveTheme(v: Theme) {
+  if (v) localStorage.setItem("theme", v);
+  else localStorage.removeItem("theme");
+  dispatchEvent(new Event("theme"));
+}
+
 // Remembered on this device only. Chat messages are never stored.
 export function loadPrefs(): Prefs {
   try {

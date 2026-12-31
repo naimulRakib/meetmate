@@ -4,7 +4,7 @@ Anonymous 1-to-1 text chat for verified university students in Bangladesh, 18+.
 নাম নেই, ক্যাম্পাস আছে। This is not an official app of any university.
 
 Built so far: chat (phase 1), safety (phase 2), and closing safety gaps plus a load
-test (phase 3). Nothing is deployed.
+test (phase 3), and what is needed to put it on a server.
 
 ## You need
 
@@ -153,12 +153,12 @@ Browser test and screenshots need Google Chrome installed:
     npm ci
     npm run build
     npm test         # the blink counter
-    npm run e2e      # chat flow, reports and bans, camera check, new chat features, three cells (about 5 min)
+    npm run e2e      # chat flow, reports and bans, camera check, new chat features, three cells, light and dark (about 5 min)
     npm run shots    # every screen with layout and contrast checks (several minutes)
 
 After `npx playwright install firefox webkit`, put `BROWSER=firefox` or
 `BROWSER=webkit` in front to use those. `SIZES=320x568,768x1024` checks other
-sizes, and `PORT_OFFSET=1000` lets two runs go side by side.
+sizes, `THEME=dark` checks the dark look, and `PORT_OFFSET=1000` lets two runs go side by side.
 
 [QA_REPORT.md](QA_REPORT.md) lists what was found and fixed;
 [HUMAN_TEST.md](HUMAN_TEST.md) is a 20-minute test for six people with phones.
@@ -182,9 +182,13 @@ measured here and what it cannot prove. It uses ports 8490 and 8491.
 For profiles of a running server in dev mode, set `PPROF_ADDR=127.0.0.1:6060`.
 Any other address, or production mode, stops the server from starting.
 
-## Going online later
+## Going online
 
-Not built or tried yet. These are the settings that change, all in `.env`:
+[deploy/GUIDE.md](deploy/GUIDE.md) goes step by step from a new Linux server to a running site. In short:
+
+    go run ./tools/package      # makes dist/meetmate-linux-arm64.tar.gz
+
+Copy that file to the server and run `sudo ./install.sh` there. It sets these for you; `.env` on the server holds them:
 
 | Setting | On your computer | Online |
 |---|---|---|
@@ -196,6 +200,7 @@ Not built or tried yet. These are the settings that change, all in `.env`:
 | `TRUST_PROXY` | not set | `1`, only behind your own proxy |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | not set | your mail provider (465 = TLS, otherwise STARTTLS) |
 | `DB_PATH` | `./data/meetmate.db` | somewhere that is backed up |
+| `DAILY_BACKUP` | optional | `1`: a copy of the database for every day, kept 30 days |
 | `FILTER_DIR` | `./config/filter` | where your word lists live |
 | `ADMIN_ADDR` | `127.0.0.1:8081` | the same; reach it through an SSH tunnel |
 | `ADMIN_PASSWORD_HASH` | set by the tool | a new, strong password |
@@ -277,6 +282,8 @@ is not changed). Later, only multiples work: 4 to 8 or 12, every cell each time.
     tools/admin-password  sets the admin password
     tools/loadtest        the load test
     tools/cells           several cells on this computer
+    tools/package         one file with everything a Linux server needs
+    deploy/               the guide, install script and https settings
     tools/split           divides a database over more cells
     config/           word lists and emergency numbers
     web/              Preact app

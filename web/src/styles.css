@@ -22,7 +22,11 @@
   --control-line: #75847E;
   --green: #0E7C5A;
   --marigold: #F2B632;
+  --on-marigold: #14231F;
   --red: #B3261E;
+  --shadow: rgb(20 35 31 / 0.06), 0 12px 32px -12px rgb(20 35 31 / 0.22);
+  --veil: rgb(20 35 31 / 0.5);
+  color-scheme: light;
   --radius: 12px;
   --meta: 0.9375rem;   /* 15 */
   --body: 1.0625rem;   /* 17 */
@@ -32,6 +36,21 @@
   --fast: 180ms;
   --app-h: 100dvh;
   --app-top: 0px;
+}
+/* Same hues, turned down for the night. Green and red are light enough to read as
+   text, so what sits on them (--surface) turns dark by itself. */
+:root[data-theme="dark"] {
+  --bg: #0E1614;
+  --surface: #18221F;
+  --ink: #E4EBE8;
+  --quiet: #9DADA7;
+  --line: #2A3733;
+  --control-line: #748780;
+  --green: #45B28C;
+  --red: #F2958C;
+  --shadow: rgb(0 0 0 / 0.3), 0 12px 32px -12px rgb(0 0 0 / 0.7);
+  --veil: rgb(0 0 0 / 0.65);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -97,7 +116,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgb(20 35 31 / 0.06), 0 12px 32px -12px rgb(20 35 31 / 0.22);
+  box-shadow: 0 1px 2px var(--shadow);
   line-height: 1.5;
   user-select: none;
 }
@@ -112,7 +131,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
   height: 72px;
   border-radius: 50%;
   background: var(--marigold);
-  color: var(--ink);
+  color: var(--on-marigold);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -122,7 +141,7 @@ button { cursor: pointer; border: 0; background: none; min-height: 48px; min-wid
   line-height: 1.3;
   transform: rotate(-12deg);
 }
-.card-stamp::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--ink); border-radius: 50%; }
+.card-stamp::after { content: ""; position: absolute; inset: 4px; border: 1px solid var(--on-marigold); border-radius: 50%; }
 .card-stamp .icon { width: 18px; height: 18px; stroke-width: 2.5; }
 .card-stamp-big { font-size: var(--title); }
 /* On a small card the stamp hangs from the top of the photo box, clear of the wordmark. */
@@ -234,9 +253,9 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .btn-primary.destroy { background: var(--red); }
 button:disabled { opacity: 0.6; cursor: default; }
 .page .footer { margin-top: 12px; padding-bottom: 0; }
-.confirm { width: min(400px, calc(100% - 32px)); margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
+.confirm { width: min(400px, calc(100% - 32px)); margin: auto; padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
 .confirm[open] { display: flex; flex-direction: column; gap: 12px; }
-.confirm::backdrop { background: rgb(20 35 31 / 0.5); }
+.confirm::backdrop { background: var(--veil); }
 .banner { flex: none; padding: 6px var(--gutter); border-bottom: 1px solid var(--line); background: var(--surface); font-size: var(--meta); }
 .banner:empty { padding: 0; border: 0; }
 
@@ -247,7 +266,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .sheet { width: min(560px, 100%); max-width: 100%; max-height: calc(var(--app-h) - 24px); margin: auto auto calc(100dvh - var(--app-top) - var(--app-h)); padding: 20px var(--gutter) max(20px, env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: var(--radius) var(--radius) 0 0; background: var(--surface); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 .sheet[open] { animation: rise 200ms ease-out; }
 @keyframes rise { from { transform: translateY(32px); opacity: 0; } }
-.sheet::backdrop { background: rgb(20 35 31 / 0.5); }
+.sheet::backdrop { background: var(--veil); }
 .sheet > :not(:first-child), .sheet form > * { margin-top: 12px; }
 .sheet h3 { font-size: var(--body); padding-top: 12px; border-top: 1px solid var(--line); }
 .face-view { display: block; width: 100%; max-height: 40dvh; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); background: var(--line); transform: scaleX(-1); }

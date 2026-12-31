@@ -106,6 +106,10 @@ const bn = {
   findNow: "খোঁজা শুরু করো",
 
   language: "ভাষা",
+  theme: "দেখতে কেমন হবে",
+  themeAuto: "Phone-এর মতো",
+  themeLight: "আলো",
+  themeDark: "অন্ধকার",
   dataTitle: "তোমার data",
   dataStored: "তোমার mail-এর ঠিকানা বা chat আমরা জমা রাখি না। থাকে শুধু তোমার campus আর একটা গোপন key।",
   dataNone: "তুমি এখনো যাচাই করোনি, তাই মোছার মতো কিছু নেই।",
@@ -374,6 +378,10 @@ const en: Record<Key, string> = {
   findNow: "Start looking",
 
   language: "Language",
+  theme: "Appearance",
+  themeAuto: "Same as my phone",
+  themeLight: "Light",
+  themeDark: "Dark",
   dataTitle: "Your data",
   dataStored: "We don’t keep your mail address or your chats. Only your campus and a secret key.",
   dataNone: "You haven’t verified yet, so there is nothing to delete.",

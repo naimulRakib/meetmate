@@ -1,0 +1,12 @@
+# https for MeetMate. Caddy gets and renews the certificate by itself.
+{
+	# These two write visitors' IP addresses when a connection breaks.
+	log default {
+		exclude http.log.error http.handlers.reverse_proxy
+	}
+}
+
+DOMAIN {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8080
+}

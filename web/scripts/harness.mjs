@@ -11,9 +11,16 @@ const root = resolve(fileURLToPath(import.meta.url), "../../..");
 // BROWSER=firefox or webkit runs the same checks elsewhere, and SIZES=320x568,768x1024
 // at other sizes. Other browsers write to their own folder.
 const engine = process.env.BROWSER ?? "chrome";
-export const launch = () => engine === "chrome" ? playwright.chromium.launch({ channel: "chrome" }) : playwright[engine].launch();
+// THEME=dark runs them on a phone set to dark.
+const dark = process.env.THEME === "dark";
+export async function launch() {
+  const browser = await (engine === "chrome" ? playwright.chromium.launch({ channel: "chrome" }) : playwright[engine].launch());
+  const open = browser.newContext.bind(browser);
+  browser.newContext = (options) => open({ colorScheme: dark ? "dark" : "light", ...options });
+  return browser;
+}
 export const sizes = (list) => process.env.SIZES?.split(",").map((s) => s.split("x").map(Number)) ?? list;
-export const shotsDir = (name) => `../screenshots/${engine === "chrome" ? "" : engine + "-"}${name}`;
+export const shotsDir = (name) => `../screenshots/${engine === "chrome" ? "" : engine + "-"}${dark ? "dark-" : ""}${name}`;
 
 export const ADMIN_PASSWORD = "browser-test-password";
 
@@ -87,7 +94,8 @@ export async function openAdmin(browser, server, options = {}) {
 export async function check(page, label) {
   const found = await page.evaluate(() => {
     const out = [];
-    const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+    // Mixed colours come back as "color(srgb 0.2 0.5 0.4)", counted from 0 to 1.
+    const rgb = (c) => c.match(/[\d.]+/g).map(Number).map((v, i) => c.startsWith("color(") && i < 3 ? v * 255 : v);
     const lum = ([r, g, b]) => [r, g, b].map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
       .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
     const behind = (el) => {

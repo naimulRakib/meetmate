@@ -1,0 +1,38 @@
+[Unit]
+Description=MeetMate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=meetmate
+Group=meetmate
+WorkingDirectory=/opt/meetmate
+ExecStart=/opt/meetmate/app/meetmate
+Restart=always
+RestartSec=3
+# Open chats get 5 minutes to finish.
+TimeoutStopSec=330
+LimitNOFILE=65536
+Environment=GOMEMLIMIT=2500MiB
+
+# Chats live only in memory: never in a crash dump or in swap.
+LimitCORE=0
+MemorySwapMax=0
+
+StateDirectory=meetmate
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

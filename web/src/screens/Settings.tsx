@@ -2,7 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { deleteData, type Operator } from "../api";
 import type { Key, Lang, T } from "../i18n";
 import { Footer, PrefsFields, TopBar } from "../parts";
-import type { Prefs } from "../prefs";
+import { loadTheme, saveTheme, type Prefs, type Theme } from "../prefs";
 import { InfoLinks, type InfoPage } from "./Info";
 
 export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, onBack, onDeleted, onInfo }: {
@@ -11,6 +11,7 @@ export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, 
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState(loadTheme);
   const [error, setError] = useState<Key | null>(null);
 
   async function remove() {
@@ -35,6 +36,15 @@ export function Settings({ t, lang, operator, verified, prefs, onPrefs, onLang, 
             <label class="row" key={l} lang={l}>
               <input type="radio" name="lang" checked={lang === l} onChange={() => onLang(l)} />
               {name}
+            </label>
+          ))}
+        </fieldset>
+        <fieldset class="group">
+          <legend>{t("theme")}</legend>
+          {([["", "themeAuto"], ["light", "themeLight"], ["dark", "themeDark"]] as [Theme, Key][]).map(([v, name]) => (
+            <label class="row" key={v}>
+              <input type="radio" name="theme" checked={theme === v} onChange={() => { saveTheme(v); setTheme(v); }} />
+              {t(name)}
             </label>
           ))}
         </fieldset>

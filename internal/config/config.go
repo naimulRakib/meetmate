@@ -28,6 +28,7 @@ type Config struct {
 	Hours        hours.Hours
 	Operator     string // who runs this MeetMate, shown to users
 	Contact      string // their email address
+	DailyBackup  bool   // copy the database once a day
 	TestLogin    bool   // enter without a mail: dev mode only
 	Cell         int    // which cell this is, from 0
 	Cells        int    // how many there are; 1 is an ordinary single server
@@ -77,20 +78,21 @@ func From(get func(string) string) (Config, error) {
 		return def
 	}
 	c := Config{
-		Dev:        get("MEETMATE_DEV") == "1",
-		Listen:     or("LISTEN_ADDR", ":8080"),
-		Origin:     strings.TrimRight(get("APP_ORIGIN"), "/"),
-		DBPath:     or("DB_PATH", "./data/meetmate.db"),
-		WebDir:     or("WEB_DIR", "./web/dist"),
-		HMACKey:    []byte(get("EMAIL_HMAC_KEY")),
-		TrustProxy: get("TRUST_PROXY") == "1",
-		FilterDir:  or("FILTER_DIR", "./config/filter"),
-		AdminAddr:  or("ADMIN_ADDR", "127.0.0.1:8081"),
-		AdminHash:  get("ADMIN_PASSWORD_HASH"),
-		Operator:   get("OPERATOR_NAME"),
-		Contact:    get("CONTACT_EMAIL"),
-		Pprof:      get("PPROF_ADDR"),
-		TestLogin:  get("TEST_LOGIN") == "1",
+		Dev:         get("MEETMATE_DEV") == "1",
+		Listen:      or("LISTEN_ADDR", ":8080"),
+		Origin:      strings.TrimRight(get("APP_ORIGIN"), "/"),
+		DBPath:      or("DB_PATH", "./data/meetmate.db"),
+		WebDir:      or("WEB_DIR", "./web/dist"),
+		HMACKey:     []byte(get("EMAIL_HMAC_KEY")),
+		TrustProxy:  get("TRUST_PROXY") == "1",
+		FilterDir:   or("FILTER_DIR", "./config/filter"),
+		AdminAddr:   or("ADMIN_ADDR", "127.0.0.1:8081"),
+		AdminHash:   get("ADMIN_PASSWORD_HASH"),
+		Operator:    get("OPERATOR_NAME"),
+		Contact:     get("CONTACT_EMAIL"),
+		Pprof:       get("PPROF_ADDR"),
+		TestLogin:   get("TEST_LOGIN") == "1",
+		DailyBackup: get("DAILY_BACKUP") == "1",
 		SMTP: SMTP{
 			Host: get("SMTP_HOST"), Port: or("SMTP_PORT", "587"),
 			User: get("SMTP_USER"), Password: get("SMTP_PASSWORD"), From: get("SMTP_FROM"),
